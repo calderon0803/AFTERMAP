@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vite/
+*.log
+
+# Datos geograficos crudos descargados (pueden ser grandes)
+data/raw/
+
+# Mundo generado por el pipeline: se reconstruye con `npm run world:demo`
+public/world/

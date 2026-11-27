@@ -1,0 +1,171 @@
+# AFTERMAP — Decisión tecnológica
+
+> Documento de decisión. Resume las alternativas evaluadas, la combinación elegida,
+> el porqué y las limitaciones que asumimos conscientemente.
+
+## 0. Restricciones de partida
+
+- Ejecución en navegador, sin instalación de cliente.
+- Escenarios geográficos grandes construidos a partir de geometrías reales.
+- Cámara isométrica, movimiento y colisiones.
+- Carga progresiva del mundo.
+- Multijugador persistente **posterior**, no ahora.
+- Código de aplicación en **JavaScript**, no TypeScript.
+- Licencias compatibles con un videojuego comercial.
+- Mínimo número de dependencias.
+
+## 1. Separación de capas
+
+La decisión más importante no es "qué motor", sino **mantener cinco capas separadas**:
+
+| Capa | Responsabilidad | Tecnología elegida |
+|---|---|---|
+| 1. Render | Dibujar el mundo | **Three.js** |
+| 2. Geografía | Convertir cartografía en geometría de juego | **Pipeline propio en Node** (offline) |
+| 3. Simulación | Movimiento, colisiones, reglas | **Rapier** (WASM) + bucle de paso fijo propio |
+| 4. Servidor | Persistencia y autoridad | **Nada todavía**; interfaz preparada (Node + Colyseus) |
+| 5. Interfaz | HUD, menús, minimapa | **DOM + CSS**, sin framework |
+
+La cartografía **no** es el motor gráfico. Ningún dato geográfico llega vivo al runtime:
+el pipeline produce ficheros de chunk con polígonos ya proyectados a metros, y el juego
+solo sabe de mallas, colisionadores y materiales.
+
+## 2. Motor de render: Three.js
+
+Evaluados: Three.js, Babylon.js, PlayCanvas, y motores de mapas (MapLibre / deck.gl / Cesium).
+
+**Three.js (elegido)**
+
+- Licencia MIT, sin servicios asociados ni telemetría.
+- Es una librería de render, no un framework de juego: podemos imponer **nuestra**
+  estrategia de streaming (chunks, workers, fusión de geometría, instanciado) en vez de
+  pelearnos con la del motor. En un mundo generado proceduralmente desde GIS, el control
+  del número de draw calls es el factor número uno de rendimiento.
+- Ecosistema mayor para geometría procedural: `ExtrudeGeometry`, `BufferGeometryUtils`,
+  `InstancedMesh` / `BatchedMesh`, meshopt, y soporte WebGPU en progreso detrás de la misma API.
+- API pequeña y estable: fácil de mantener en JS puro con JSDoc.
+
+**Babylon.js (descartado, segundo clasificado)**
+
+- Técnicamente muy sólido: Havok integrado, inspector, scene optimizer, WebGPU maduro.
+- Descartado por dos razones: (a) es un framework "todo incluido" cuyo peso y abstracciones
+  no necesitamos cuando casi toda la geometría es nuestra y generada en caliente; (b) su
+  integración cómoda de física (Havok) nos ataría a un binario cerrado (ver sección 4).
+- Si el proyecto virase a necesitar editor, GUI 3D y física avanzada "de fábrica", sería la
+  alternativa a reconsiderar.
+
+**PlayCanvas (descartado)**
+
+- Motor bueno, pero su propuesta de valor es el **editor cloud** y su flujo de trabajo de
+  assets. AFTERMAP genera la práctica totalidad de su contenido por código desde datos
+  geográficos: el editor no aporta y sí ata el proyecto a un ecosistema.
+
+**MapLibre GL / deck.gl / Cesium (descartados por diseño)**
+
+- Son motores de **mapas**, no de juego: su bucle, su cámara y su presupuesto de GPU están al
+  servicio de visualizar teselas, no de simular un personaje con colisiones. Usarlos
+  convertiría la cartografía en el motor gráfico, justo lo que queremos evitar.
+- Siguen siendo útiles como **herramienta de inspección** fuera del juego.
+
+## 3. Geografía: pipeline propio offline, cero dependencias
+
+Evaluados: GeoJSON, Turf.js, GDAL/OGR, PostGIS, osmtogeojson, tippecanoe.
+
+**Elegido:** formato de intercambio **GeoJSON** (WGS84) + un **pipeline en Node** que:
+
+1. obtiene datos (Overpass API, fichero `.osm.json` / GeoJSON local, o generador sintético),
+2. normaliza a entidades propias (edificios, viales, áreas),
+3. **proyecta** a un plano local en metros (ENU equirectangular anclado a un origen),
+4. **trocea** en chunks de 256 m y escribe un `manifest.json` más un JSON por chunk.
+
+Por qué así:
+
+- **Turf.js descartado por ahora**: solo necesitábamos proyección, centroides, área y
+  troceado; son unas 150 líneas propias frente a una dependencia grande. Turf entrará el día
+  que necesitemos buffers, offsets de polígono o booleanas serias (aceras, parcelas).
+- **GDAL/OGR descartado por ahora**: es la herramienta correcta para formatos pesados
+  (Shapefile, GeoPackage, GeoTIFF, `.osm.pbf`) y para el DEM del terreno. Es una dependencia
+  nativa que no queremos imponer a cada desarrollador para arrancar el juego. Se incorporará
+  como paso opcional del pipeline cuando entre el relieve o datos catastrales.
+- **PostGIS descartado por ahora**: no hay servidor. Su sitio está en la fase 4, como almacén
+  autoritativo del mundo y de los datos persistentes del multijugador, y como generador de
+  chunks bajo demanda en vez de ficheros estáticos.
+- El pipeline es **offline**: el coste de parsear cartografía no lo paga nunca el navegador.
+
+Fuente de datos de referencia: **OpenStreetMap** (ODbL). Importante para el uso comercial:
+la ODbL afecta a la *base de datos derivada*, no obliga a liberar el código del juego, pero
+exige atribución y compartir las mejoras de los datos. El pipeline está preparado para
+sustituir la fuente (catastro, datos propios) sin tocar el juego.
+
+## 4. Física: Rapier
+
+Evaluados: Rapier, Havok (WASM), Jolt (WASM), Cannon-es, colisiones propias 2.5D.
+
+**Rapier (elegido)**
+
+- Licencia **Apache-2.0**: compatible con producto comercial, sin binario cerrado.
+- Es el mismo motor en Rust: podemos ejecutarlo en el **servidor Node** cuando llegue el
+  multijugador y tener simulación autoritativa con el mismo código y el mismo resultado.
+  Esto es decisivo y es la razón principal de la elección.
+- Determinismo entre plataformas (misma versión), controlador de personaje cinemático
+  incluido, y colisionadores trimesh estáticos que encajan con nuestro troceado por chunks.
+
+**Havok (descartado)**: más rápido en escenas grandes, pero es un binario propietario
+distribuido gratuitamente a través de Babylon; no es código abierto y no lo queremos en el
+núcleo de un producto comercial a largo plazo. **Jolt**: excelente, pero su binding web es
+menos maduro y su fuerte (ragdolls, vehículos, mundos grandes de escritorio) no es nuestro
+cuello de botella. **Cannon-es**: JS puro, más lento y sin mantenimiento comparable.
+**Colisiones propias 2.5D**: lo más rápido posible para la v1, pero cierra la puerta a
+vehículos, proyectiles y destrucción; preferimos pagar el WASM (~1 MB) una sola vez.
+
+Decisión complementaria: los **colisionadores solo existen cerca del jugador** (radio de 1
+chunk). La física no escala con el tamaño del mundo, escala con el radio activo.
+
+## 5. Web y build: Vite + JavaScript (ESM) + JSDoc
+
+- **Vite**: servidor de desarrollo con HMR instantáneo, build con Rollup, soporte nativo de
+  **Web Workers** (`new Worker(new URL(...), { type: 'module' })`) y de WASM. Licencia MIT.
+- **JavaScript ESM puro** (restricción del proyecto), con anotaciones **JSDoc** para que el
+  editor ofrezca autocompletado y comprobación opcional sin introducir TypeScript.
+- Sin framework de UI: el HUD son unos pocos nodos del DOM y un canvas 2D para el minimapa.
+  React o Vue añadirían peso y un segundo bucle de actualización compitiendo con el del juego.
+
+## 6. Multijugador (preparado, no implementado)
+
+Plan: **Node + Colyseus (MIT) + PostgreSQL/PostGIS**.
+
+- Colyseus frente a WebSockets a pelo: aporta salas, sincronización de estado con esquema
+  binario e interpolación, que es exactamente lo que habría que reescribir a mano.
+- Lo que ya está preparado en el código:
+  - **paso fijo a 60 Hz** con acumulador e interpolación en el render (`src/engine/loop.js`),
+  - entrada convertida en **comandos numerados** (`src/net/transport.js`),
+  - una **interfaz de transporte** con implementación local (bucle cerrado) que mañana se
+    sustituye por la de Colyseus sin tocar la lógica del juego,
+  - la simulación del jugador no lee del DOM ni de Three.js: solo estado y comandos.
+
+## 7. Limitaciones asumidas
+
+1. **Proyección plana local.** El mundo es un plano ENU anclado a un origen; el error es
+   submétrico hasta unas decenas de km y crece con la distancia. Para un mundo continental
+   habría que trabajar por regiones con origen propio, o pasar a coordenadas dobles con
+   rebasing del origen.
+2. **Terreno plano (y = 0).** No hay modelo digital de elevaciones todavía; es el siguiente
+   paso natural del pipeline (GDAL más mallas de terreno por chunk).
+3. **Multipolígonos simplificados.** Las relaciones OSM se reducen a sus anillos exteriores.
+4. **Alturas estimadas.** Donde OSM no da `height` ni `building:levels` se aplica una altura
+   por tipología: el skyline es plausible, no exacto.
+5. **Chunks en JSON.** Cómodo de depurar, no óptimo en tamaño. El salto natural es binario
+   (`Float32Array` empaquetado) más compresión; el formato de chunk ya está aislado tras el
+   pipeline y el worker, así que es un cambio local.
+6. **Rapier es el mayor coste de descarga.** La build `-compat` incorpora el WASM en
+   base64: 4,3 MB de bundle, 1,65 MB comprimido, frente a 545 kB (139 kB comprimidos) del
+   resto del juego. Está aislado en su propio chunk mediante importación dinámica, así que
+   no bloquea la primera pintura, pero obliga a una inicialización asíncrona antes de
+   jugar. Si llega a molestar, la salida es `@dimforge/rapier3d` (WASM real) con
+   `vite-plugin-wasm`, a cambio de una dependencia de build más.
+7. **WebGL2.** Sin fallback a WebGL1 (irrelevante a estas alturas) y sin WebGPU todavía;
+   Three.js permitirá migrar el renderer sin reescribir la escena.
+8. **Sin LOD real de edificios.** Hoy el LOD es binario (se dibuja o no, por radio). Con
+   ciudades densas habrá que añadir siluetas fusionadas para el anillo lejano.
+9. **Sin autoridad de servidor.** El cliente es autoritativo: aceptable en un prototipo
+   monojugador, inaceptable el día que haya progresión persistente.

@@ -1,0 +1,32 @@
+{
+  "name": "Santander",
+  "attribution": "© OpenStreetMap contributors (ODbL) cuando la fuente es overpass/file",
+  "origin": { "lat": 43.4623, "lon": -3.8096 },
+  "bbox": { "south": 43.452, "west": -3.835, "north": 43.472, "east": -3.79 },
+  "chunkSize": 256,
+  "outputDir": "public/world",
+  "seed": 20261127,
+  "overpass": {
+    "endpoint": "https://overpass-api.de/api/interpreter",
+    "timeoutSeconds": 180
+  },
+  "buildings": {
+    "metersPerLevel": 3.2,
+    "defaultLevelsByKind": {
+      "residential": 4,
+      "commercial": 5,
+      "industrial": 2,
+      "civic": 3,
+      "other": 3
+    }
+  },
+  "roadWidths": {
+    "motorway": 20,
+    "primary": 16,
+    "secondary": 13,
+    "tertiary": 11,
+    "residential": 9,
+    "service": 6,
+    "footway": 3
+  }
+}

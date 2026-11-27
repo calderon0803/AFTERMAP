@@ -1,0 +1,82 @@
+/**
+ * Minimap.
+ *
+ * Draws the building footprints the chunk manager already has in memory, as
+ * axis-aligned boxes: no second data source, no extra download. North is up
+ * and fixed, regardless of camera yaw, which is what a map is for.
+ */
+
+const RANGE = 300;
+const REDRAW_INTERVAL = 0.2;
+
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @param {number} chunkSize
+ */
+export const createMinimap = (canvas, chunkSize) => {
+  const context = canvas.getContext('2d');
+  const size = canvas.width;
+  const scale = size / (RANGE * 2);
+  let sinceRedraw = REDRAW_INTERVAL;
+
+  /**
+   * @param {number} dt
+   * @param {{ x: number, z: number }} player
+   * @param {number} facing
+   * @param {{ cx: number, cz: number, footprints: Float32Array }[]} chunks
+   */
+  const update = (dt, player, facing, chunks) => {
+    sinceRedraw += dt;
+    if (sinceRedraw < REDRAW_INTERVAL) return;
+    sinceRedraw = 0;
+
+    const toScreenX = (x) => (x - player.x) * scale + size / 2;
+    const toScreenY = (z) => (z - player.z) * scale + size / 2;
+
+    context.fillStyle = '#14171a';
+    context.fillRect(0, 0, size, size);
+
+    // Chunk grid: shows the streaming radius at a glance.
+    context.strokeStyle = 'rgba(214, 206, 185, 0.10)';
+    context.lineWidth = 1;
+    for (const chunk of chunks) {
+      const x = toScreenX(chunk.cx * chunkSize);
+      const y = toScreenY(chunk.cz * chunkSize);
+      context.strokeRect(x, y, chunkSize * scale, chunkSize * scale);
+    }
+
+    context.fillStyle = 'rgba(214, 206, 185, 0.55)';
+    for (const chunk of chunks) {
+      const boxes = chunk.footprints;
+      if (!boxes) continue;
+      for (let i = 0; i < boxes.length; i += 4) {
+        const x = toScreenX(boxes[i]);
+        const y = toScreenY(boxes[i + 1]);
+        const width = (boxes[i + 2] - boxes[i]) * scale;
+        const height = (boxes[i + 3] - boxes[i + 1]) * scale;
+        if (x + width < 0 || y + height < 0 || x > size || y > size) continue;
+        context.fillRect(x, y, Math.max(width, 1), Math.max(height, 1));
+      }
+    }
+
+    // Player: a triangle pointing where the character faces.
+    context.save();
+    context.translate(size / 2, size / 2);
+    // Canvas +Y is world +Z (south); the marker points along the facing angle.
+    context.rotate(Math.PI - facing);
+    context.fillStyle = '#d2762f';
+    context.beginPath();
+    context.moveTo(0, -6);
+    context.lineTo(4.5, 5);
+    context.lineTo(-4.5, 5);
+    context.closePath();
+    context.fill();
+    context.restore();
+
+    context.fillStyle = 'rgba(221, 216, 200, 0.6)';
+    context.font = '10px ui-monospace, monospace';
+    context.fillText('N', size / 2 - 3, 12);
+  };
+
+  return { update };
+};
