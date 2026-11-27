@@ -49,17 +49,45 @@ const parseArgs = (argv) => {
  * @returns {{ x: number, z: number }}
  */
 const findSpawn = (chunks) => {
+  const water = [];
+  for (const chunk of chunks.values()) {
+    for (const area of chunk.areas) if (area.kind === 'water') water.push(area.ring);
+  }
+
+  /**
+   * Ray casting point-in-polygon on a flat [x, z, ...] ring.
+   * @param {number[]} ring
+   * @param {number} x
+   * @param {number} z
+   * @returns {boolean}
+   */
+  const inside = (ring, x, z) => {
+    let hit = false;
+    const count = ring.length / 2;
+    for (let i = 0, j = count - 1; i < count; j = i, i += 1) {
+      const xi = ring[i * 2];
+      const zi = ring[i * 2 + 1];
+      const xj = ring[j * 2];
+      const zj = ring[j * 2 + 1];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+
   let best = null;
   let bestDistance = Infinity;
 
   for (const chunk of chunks.values()) {
     for (const road of chunk.roads) {
       for (let i = 0; i + 1 < road.path.length; i += 2) {
-        const distance = Math.hypot(road.path[i], road.path[i + 1]);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = { x: road.path[i], z: road.path[i + 1] };
-        }
+        const x = road.path[i];
+        const z = road.path[i + 1];
+        const distance = Math.hypot(x, z);
+        if (distance >= bestDistance) continue;
+        // Never start on a bridge: the player would be standing over water.
+        if (water.some((ring) => inside(ring, x, z))) continue;
+        bestDistance = distance;
+        best = { x, z };
       }
     }
   }

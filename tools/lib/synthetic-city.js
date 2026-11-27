@@ -8,6 +8,10 @@
  * projection, chunking and rendering path as real cartography.
  *
  * It is a fallback, not a feature: nothing downstream knows which source it got.
+ *
+ * Two water layouts, chosen in config/world.config.json:
+ *   coast  a sea along the northern edge, with a wavy shore
+ *   river  a meandering river crossing the map, the inland case (Torrelavega)
  */
 
 const AVENUE_SPACING_X = 158;
@@ -21,6 +25,9 @@ const PARK_BLOCK_CHANCE = 0.07;
 const CHAMFER_CHANCE = 0.3;
 const DOWNTOWN_RADIUS = 320;
 const MIDTOWN_RADIUS = 900;
+const RIVER_BANK_CLEARANCE = 10;
+/** A street running along the river for more than this fraction of its length is dropped. */
+const MAX_STREET_IN_RIVER = 0.12;
 
 /**
  * mulberry32: tiny seeded PRNG. Same seed, same city, on every machine.
@@ -39,12 +46,55 @@ const createRandom = (seed) => {
 };
 
 /**
- * Coastline: the northern edge of the map is sea, with a wavy shore.
- * @param {number} x
+ * Builds the water test for the configured layout.
+ * @param {object} config
  * @param {number} zNorth
- * @returns {number} world z where land starts
+ * @returns {{ isWater: (x: number, z: number) => boolean, ring: (bounds: object) => [number, number][] }}
  */
-const shoreZ = (x, zNorth) => zNorth + 150 + 70 * Math.sin(x / 420) + 28 * Math.sin(x / 131 + 1.7);
+const createWater = (config, zNorth) => {
+  const water = config.water ?? { kind: 'coast' };
+
+  if (water.kind === 'river') {
+    const half = water.widthMeters / 2;
+    const amplitude = water.meanderAmplitude;
+    const wavelength = water.meanderWavelength;
+    const offsetX = water.offsetX ?? 0;
+
+    const centreAt = (z) =>
+      offsetX +
+      amplitude * Math.sin(z / wavelength) +
+      amplitude * 0.38 * Math.sin(z / (wavelength * 0.41) + 1.2);
+
+    return {
+      centreAt,
+      half,
+      isWater: (x, z) => Math.abs(x - centreAt(z)) < half + RIVER_BANK_CLEARANCE,
+      ring: ({ zNorth: zN, zSouth }) => {
+        const left = [];
+        const right = [];
+        for (let z = zN - 60; z <= zSouth + 60; z += 30) {
+          const centre = centreAt(z);
+          left.push([centre - half, z]);
+          right.push([centre + half, z]);
+        }
+        return [...left, ...right.reverse()];
+      },
+    };
+  }
+
+  // Coast: the north edge is sea, with a wavy shore.
+  const shoreZ = (x) => zNorth + 150 + 70 * Math.sin(x / 420) + 28 * Math.sin(x / 131 + 1.7);
+
+  return {
+    shoreZ,
+    isWater: (x, z) => z < shoreZ(x),
+    ring: ({ xWest, xEast, zNorth: zN }) => {
+      const shore = [];
+      for (let x = xWest - 60; x <= xEast + 60; x += 40) shore.push([x, shoreZ(x)]);
+      return [[xWest - 60, zN - 200], [xEast + 60, zN - 200], ...shore.reverse()];
+    },
+  };
+};
 
 /**
  * Splits a block rectangle into building lots.
@@ -145,6 +195,9 @@ export const generateSyntheticCity = (config, projector) => {
 
   const [xWest, zNorth] = projector.toWorld(config.bbox.north, config.bbox.west);
   const [xEast, zSouth] = projector.toWorld(config.bbox.south, config.bbox.east);
+  const bounds = { xWest, xEast, zNorth, zSouth };
+
+  const water = createWater(config, zNorth);
 
   const buildings = [];
   const roads = [];
@@ -153,18 +206,8 @@ export const generateSyntheticCity = (config, projector) => {
 
   const toGeoRing = (ring) => ring.map(([x, z]) => projector.toGeo(x, z));
 
-  // ---------------------------------------------------------------- sea
-  const shoreSamples = [];
-  for (let x = xWest; x <= xEast + 40; x += 40) shoreSamples.push([x, shoreZ(x, zNorth)]);
-  areas.push({
-    id: `syn${nextId++}`,
-    kind: 'water',
-    ring: toGeoRing([
-      [xWest - 60, zNorth - 200],
-      [xEast + 60, zNorth - 200],
-      ...shoreSamples.reverse(),
-    ]),
-  });
+  // ---------------------------------------------------------------- water
+  areas.push({ id: `syn${nextId++}`, kind: 'water', ring: toGeoRing(water.ring(bounds)) });
 
   // ------------------------------------------------------------- street grid
   const verticals = [];
@@ -179,33 +222,50 @@ export const generateSyntheticCity = (config, projector) => {
   const roadKindOf = (rank) =>
     rank % 8 === 0 ? 'primary' : rank % 4 === 0 ? 'secondary' : 'residential';
 
+  /** A street that would run along the water for most of its length is not built. */
+  const fractionInWater = (sample) => {
+    let inside = 0;
+    let total = 0;
+    for (let t = 0; t <= 1.0001; t += 0.02) {
+      total += 1;
+      if (sample(t)) inside += 1;
+    }
+    return inside / total;
+  };
+
   for (const line of verticals) {
+    if (
+      fractionInWater((t) => water.isWater(line.position, zNorth + (zSouth - zNorth) * t)) >
+      MAX_STREET_IN_RIVER
+    ) {
+      continue;
+    }
     const kind = roadKindOf(line.rank);
-    const zStart = Math.max(zNorth, shoreZ(line.position, zNorth) + 4);
+    let zStart = zNorth;
+    while (zStart < zSouth && water.isWater(line.position, zStart)) zStart += 8;
     roads.push({
       id: `syn${nextId++}`,
       kind,
       width: config.roadWidths[kind],
-      path: [projector.toGeo(line.position, zStart), projector.toGeo(line.position, zSouth)],
+      path: [projector.toGeo(line.position, zStart + 4), projector.toGeo(line.position, zSouth)],
     });
   }
+
+  // Horizontal streets keep their full length: where they meet the water they
+  // read as bridges, which is what a town on a river looks like from above.
   for (const line of horizontals) {
-    if (line.position < shoreZ(xWest, zNorth)) continue;
-    const kind = roadKindOf(line.rank);
-    const xStart = xWest + 10;
-    // Horizontal streets stop where the shore cuts them off.
-    let xEndLand = xEast - 10;
-    for (let x = xStart; x <= xEast; x += 20) {
-      if (shoreZ(x, zNorth) > line.position) {
-        xEndLand = Math.min(xEndLand, x - 20);
-        break;
-      }
+    if (
+      fractionInWater((t) => water.isWater(xWest + (xEast - xWest) * t, line.position)) >
+      0.4
+    ) {
+      continue;
     }
+    const kind = roadKindOf(line.rank);
     roads.push({
       id: `syn${nextId++}`,
       kind,
       width: config.roadWidths[kind],
-      path: [projector.toGeo(xStart, line.position), projector.toGeo(xEndLand, line.position)],
+      path: [projector.toGeo(xWest + 10, line.position), projector.toGeo(xEast - 10, line.position)],
     });
   }
 
@@ -224,13 +284,6 @@ export const generateSyntheticCity = (config, projector) => {
         z1: bottom.position - config.roadWidths[roadKindOf(bottom.rank)] / 2 - SIDEWALK,
       };
       if (block.x1 - block.x0 < 18 || block.z1 - block.z0 < 18) continue;
-
-      // Blocks the sea reaches are not built on.
-      const inSea =
-        block.z0 < shoreZ(block.x0, zNorth) ||
-        block.z0 < shoreZ(block.x1, zNorth) ||
-        block.z0 < shoreZ((block.x0 + block.x1) / 2, zNorth);
-      if (inSea) continue;
 
       if (random() < PARK_BLOCK_CHANCE) {
         areas.push({
@@ -253,6 +306,16 @@ export const generateSyntheticCity = (config, projector) => {
 
         const centreX = (inset.x0 + inset.x1) / 2;
         const centreZ = (inset.z0 + inset.z1) / 2;
+
+        // Nothing is built on water, and nothing straddles its bank.
+        const wet =
+          water.isWater(centreX, centreZ) ||
+          water.isWater(inset.x0, inset.z0) ||
+          water.isWater(inset.x1, inset.z0) ||
+          water.isWater(inset.x0, inset.z1) ||
+          water.isWater(inset.x1, inset.z1);
+        if (wet) continue;
+
         const { kind, levels } = zoningAt(Math.hypot(centreX, centreZ), random);
 
         buildings.push({

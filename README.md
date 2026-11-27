@@ -1,24 +1,12 @@
 # AFTERMAP
 
-Videojuego 3D en navegador sobre cartografía real. Cámara isométrica, mundo troceado en
-chunks que se cargan progresivamente, personaje con colisiones, y una base preparada para
-multijugador persistente.
+Videojuego 3D de supervivencia en el navegador sobre cartografía real. Ciudad reconstruida
+a partir de datos geográficos, cámara isométrica, infectados y saqueo de edificios.
 
 **Sin instalación de cliente**: se ejecuta en el navegador.
 
-## Stack
-
-| Capa | Tecnología |
-|---|---|
-| Render | [Three.js](https://threejs.org) (MIT) |
-| Geografía | Pipeline propio en Node, sin dependencias, sobre GeoJSON / OSM |
-| Física | [Rapier](https://rapier.rs) WASM (Apache-2.0) |
-| Build | [Vite](https://vite.dev) (MIT), JavaScript ESM + JSDoc |
-| Interfaz | DOM + CSS, sin framework |
-| Servidor | Nada todavía; interfaz de transporte preparada (Node + Colyseus) |
-
-El porqué de cada elección, las alternativas descartadas y las limitaciones asumidas están
-en [docs/01-decision-tecnologica.md](docs/01-decision-tecnologica.md).
+> ¿Retomas el proyecto sin contexto? Empieza por **[HANDOFF.md](HANDOFF.md)**: qué hay,
+> por qué está así, las trampas que ya costaron caras y qué viene después.
 
 ## Arrancar
 
@@ -38,10 +26,42 @@ generada. Si falta, la pantalla de carga lo dice.
 | `W A S D` / flechas | Moverse (relativo a la cámara) |
 | `Shift` | Correr |
 | `Espacio` | Saltar |
+| `F` (mantener) | Registrar el edificio que tienes delante |
+| Clic izquierdo | Atacar con el arma equipada |
+| `1` – `5` / `R` | Elegir o rotar arma |
+| `H` | Usar vendas |
 | `Q` / `E` | Girar la cámara en pasos de 90° |
 | Rueda, `+` / `-` | Zoom |
-| Clic | Inspeccionar un edificio (id, uso, altura, plantas) |
+| Clic derecho | Inspeccionar un edificio (id, uso, altura, plantas, superficie) |
 | `F3` | Activar o desactivar sombras |
+
+## El juego
+
+Apareces en una calle de Torrelavega con las manos vacías.
+
+- **Registrar edificios** es la única forma de conseguir comida, vendas, munición y armas.
+  Lo que tardas depende del edificio: **cuanto más grande, más tiempo**, desde unos seis
+  segundos en un bajo pequeño hasta más de un minuto en un bloque. Moverse cancela el
+  registro, y un edificio vacío no vuelve a dar nada.
+- **Los infectados** vagan hasta que te ven, y entonces no paran. El ruido los atrae:
+  disparar mucho, y registrar un edificio también.
+- **Las armas** van de los puños a un rifle, pasando por la palanca, la pistola y la
+  escopeta. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
+- Si caes, reapareces lejos de la horda conservando la mochila.
+
+## Stack
+
+| Capa | Tecnología |
+|---|---|
+| Render | [Three.js](https://threejs.org) (MIT) |
+| Geografía | Pipeline propio en Node, sin dependencias, sobre GeoJSON / OSM |
+| Física | [Rapier](https://rapier.rs) WASM (Apache-2.0) |
+| Build | [Vite](https://vite.dev) (MIT), JavaScript ESM + JSDoc |
+| Interfaz | DOM + CSS, sin framework |
+| Servidor | Nada todavía; interfaz de transporte preparada (Node + Colyseus) |
+
+El porqué de cada elección, las alternativas descartadas y las limitaciones asumidas están
+en [docs/01-decision-tecnologica.md](docs/01-decision-tecnologica.md).
 
 ## El mundo
 
@@ -54,8 +74,9 @@ npm run world:osm                                     # descarga de Overpass (Op
 npm run world:file -- --input data/raw/ciudad.json    # JSON de Overpass ya descargado
 ```
 
-La zona, el origen geográfico y el tamaño de chunk se configuran en
-[config/world.config.json](config/world.config.json). Por defecto, Santander.
+La zona, el origen geográfico, el tamaño de chunk y el agua (río o costa) se configuran en
+[config/world.config.json](config/world.config.json). Por defecto, Torrelavega con el
+cauce atravesando la ciudad.
 
 > La ciudad sintética existe porque un proxy corporativo, un límite de uso de Overpass o un
 > portátil sin red no deben impedir que el juego arranque. Produce **las mismas entidades**
@@ -67,16 +88,16 @@ Detalle del pipeline en [docs/03-pipeline-geografico.md](docs/03-pipeline-geogra
 ## Estructura
 
 ```
-config/            configuración del pipeline (zona, origen, tamaño de chunk)
+config/            configuración del pipeline (zona, origen, tamaño de chunk, agua)
 tools/             pipeline geográfico (Node, offline)
 public/world/      salida del pipeline: manifest.json + chunks (no versionado)
 src/
-  config/          constantes de ejecución (streaming, cámara, jugador, render)
+  config/          constantes de ejecución (streaming, cámara, jugador, zombis, saqueo)
   shared/          código que comparten pipeline y cliente (proyección, chunks)
   engine/          renderizador, cámara isométrica, bucle de paso fijo, entrada
   world/           streaming de chunks, worker de geometría, materiales, paleta
   physics/         mundo Rapier y controlador de personaje
-  game/            ensamblado y jugador
+  game/            ensamblado, jugador, avatar, zombis, saqueo, inventario, objetos
   net/             interfaz de transporte (hoy local, mañana Colyseus)
   ui/              HUD, minimapa, estilos
 docs/              decisión tecnológica, arquitectura, pipeline
@@ -86,16 +107,18 @@ docs/              decisión tecnológica, arquitectura, pipeline
 
 Decisiones que mantienen el coste plano al crecer el mundo:
 
-- **Un draw call por capa y chunk**: edificios, viales y áreas se fusionan en una sola malla
-  cada uno; el color va en los vértices, así que todo el mundo comparte tres materiales.
+- **Un draw call por capa y chunk**: edificios, viales y áreas se fusionan en una sola
+  malla cada uno; el color va en los vértices. La horda entera es otra llamada más,
+  mediante instanciado.
 - **Geometría en Web Workers**: extruir cientos de huellas nunca bloquea el hilo que dibuja.
 - **Tres radios independientes**: lo que se dibuja (3 chunks), lo que tiene colisión
   (1 chunk) y lo que se conserva en memoria (5 chunks).
-- **Subida a GPU limitada por frame** para que la carga no provoque tirones.
+- **Zombis sin cuerpos de física**: andan sobre suelo plano y resuelven muros contra las
+  cajas de los edificios que el streaming ya tiene en memoria.
 - **Paso fijo a 60 Hz** con interpolación en el render.
 
-Medidas en ejecución (ciudad demo, 4.282 edificios, 152 chunks): ~30 draw calls,
-~28.000 triángulos y ~1 ms de CPU por frame con 49 chunks cargados.
+Medidas en ejecución (Torrelavega, 5.728 edificios, 169 chunks, 42 infectados):
+~39 draw calls, ~28.000 triángulos y ~1 ms de CPU por frame con 49 chunks cargados.
 
 ## Licencias y atribución
 

@@ -16,21 +16,17 @@
         <p id="world-attribution" class="muted"></p>
       </header>
 
+      <div class="log" id="event-log"></div>
+
       <section class="panel panel--stats" id="stats-panel">
         <div><span>FPS</span><b id="stat-fps">—</b></div>
         <div><span>Frame</span><b id="stat-frame">—</b></div>
         <div><span>Chunks</span><b id="stat-chunks">—</b></div>
-        <div><span>Colisión</span><b id="stat-physics">—</b></div>
         <div><span>Triángulos</span><b id="stat-triangles">—</b></div>
         <div><span>Draw calls</span><b id="stat-draws">—</b></div>
-        <div><span>Edificios</span><b id="stat-buildings">—</b></div>
-      </section>
-
-      <section class="panel panel--position">
-        <div><span>Mundo</span><b id="pos-world">—</b></div>
-        <div><span>Geo</span><b id="pos-geo">—</b></div>
-        <div><span>Chunk</span><b id="pos-chunk">—</b></div>
-        <div><span>Velocidad</span><b id="pos-speed">—</b></div>
+        <div><span>Infectados</span><b id="stat-zombies">—</b></div>
+        <div><span>Abatidos</span><b id="stat-kills">—</b></div>
+        <div><span>Registrados</span><b id="stat-looted">—</b></div>
       </section>
 
       <section class="panel panel--feature" id="feature-panel" hidden>
@@ -40,17 +36,58 @@
         <div><span>Uso</span><b id="feature-kind">—</b></div>
         <div><span>Altura</span><b id="feature-height">—</b></div>
         <div><span>Plantas</span><b id="feature-levels">—</b></div>
+        <div><span>Superficie</span><b id="feature-area">—</b></div>
+        <div><span>Registro</span><b id="feature-loot">—</b></div>
       </section>
 
       <div class="panel panel--minimap">
         <canvas id="minimap" width="190" height="190"></canvas>
       </div>
 
-      <footer class="panel panel--help">
-        <b>WASD</b> moverse · <b>Shift</b> correr · <b>Espacio</b> saltar ·
-        <b>Q/E</b> girar cámara · <b>Rueda</b> zoom · <b>Clic</b> inspeccionar edificio ·
-        <b>F3</b> sombras
-      </footer>
+      <div class="bottom-left">
+        <section class="panel panel--vitals">
+          <div class="vitals__row">
+            <span>Salud</span>
+            <b id="vital-health">100</b>
+          </div>
+          <div class="bar"><i id="vital-health-bar"></i></div>
+          <div class="vitals__row">
+            <span id="weapon-name">Puños</span>
+            <b id="weapon-ammo">—</b>
+          </div>
+          <div class="vitals__slots" id="weapon-slots"></div>
+        </section>
+
+        <section class="panel panel--inventory">
+          <h2>Mochila</h2>
+          <div id="inventory-list" class="inventory"><span class="muted">Vacía</span></div>
+        </section>
+
+        <section class="panel panel--position">
+          <div><span>Mundo</span><b id="pos-world">—</b></div>
+          <div><span>Geo</span><b id="pos-geo">—</b></div>
+          <div><span>Velocidad</span><b id="pos-speed">—</b></div>
+        </section>
+      </div>
+
+      <div class="bottom-centre">
+        <div class="prompt" id="prompt" hidden></div>
+        <div class="loot" id="loot-panel" hidden>
+          <div class="loot__label"><span id="loot-label">—</span><b id="loot-remaining">—</b></div>
+          <div class="bar bar--loot"><i id="loot-bar"></i></div>
+        </div>
+        <footer class="panel panel--help">
+          <b>WASD</b> moverse · <b>Shift</b> correr · <b>Espacio</b> saltar ·
+          <b>F</b> registrar · <b>Clic izq.</b> atacar · <b>1-5/R</b> arma ·
+          <b>H</b> vendas · <b>Q/E</b> cámara · <b>Rueda</b> zoom ·
+          <b>Clic der.</b> inspeccionar
+        </footer>
+      </div>
+
+      <div class="dead" id="dead-overlay" hidden>
+        <h2>Te han alcanzado</h2>
+        <p id="dead-message">Reapareces en…</p>
+      </div>
     </div>
 
     <div id="boot">

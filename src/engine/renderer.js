@@ -71,6 +71,8 @@ export const createRenderer = (canvas, chunkSize) => {
   };
 
   const resize = (camera) => {
+    // Ignore the zero-sized resize a hidden canvas reports.
+    if (window.innerWidth === 0 || window.innerHeight === 0) return;
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER.MAX_PIXEL_RATIO));
     camera.resize(window.innerWidth / window.innerHeight);

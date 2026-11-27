@@ -24,8 +24,9 @@ export const createMinimap = (canvas, chunkSize) => {
    * @param {{ x: number, z: number }} player
    * @param {number} facing
    * @param {{ cx: number, cz: number, footprints: Float32Array }[]} chunks
+   * @param {{ x: number, z: number }[]} [zombies]
    */
-  const update = (dt, player, facing, chunks) => {
+  const update = (dt, player, facing, chunks, zombies = []) => {
     sinceRedraw += dt;
     if (sinceRedraw < REDRAW_INTERVAL) return;
     sinceRedraw = 0;
@@ -57,6 +58,15 @@ export const createMinimap = (canvas, chunkSize) => {
         if (x + width < 0 || y + height < 0 || x > size || y > size) continue;
         context.fillRect(x, y, Math.max(width, 1), Math.max(height, 1));
       }
+    }
+
+    // The horde: one dot each, so the player can read where the pressure is.
+    context.fillStyle = '#c6483a';
+    for (const zombie of zombies) {
+      const x = toScreenX(zombie.x);
+      const y = toScreenY(zombie.z);
+      if (x < 0 || y < 0 || x > size || y > size) continue;
+      context.fillRect(x - 1.5, y - 1.5, 3, 3);
     }
 
     // Player: a triangle pointing where the character faces.
