@@ -50,6 +50,69 @@ export const PLAYER = {
   TURN_LAMBDA: 14,
 };
 
+/** The crewmate the player drives. */
+export const AVATAR = {
+  BODY_COLOR: 0xd2762f,
+  VISOR_COLOR: 0xa9dced,
+  LEG_COLOR: 0xa85a22,
+};
+
+/** Survival state. */
+export const SURVIVAL = {
+  MAX_HEALTH: 100,
+  /** Health regained per second once nothing has hurt the player for a while. */
+  REGEN_PER_SECOND: 1.2,
+  REGEN_DELAY: 9,
+  RESPAWN_DELAY: 3,
+};
+
+/** The infected. */
+export const ZOMBIES = {
+  /** Active zombies around the player. Cost is bounded by this, not by the map. */
+  MAX_ALIVE: 42,
+  /** Ring the horde is kept in, meters from the player. */
+  SPAWN_MIN_DISTANCE: 34,
+  SPAWN_MAX_DISTANCE: 72,
+  DESPAWN_DISTANCE: 115,
+  SPAWNS_PER_SECOND: 3.5,
+  HEALTH: 60,
+  WALK_SPEED: 1.5,
+  CHASE_SPEED: 3.6,
+  /** Sight range when the player is in the open, and how far noise carries. */
+  SIGHT_RANGE: 26,
+  NOISE_RANGE: 42,
+  /** Once aggravated they keep coming for this long without seeing anything. */
+  AGGRO_MEMORY: 8,
+  ATTACK_RANGE: 1.35,
+  ATTACK_DAMAGE: 9,
+  ATTACK_INTERVAL: 1.1,
+  RADIUS: 0.38,
+  /** Seconds between the expensive AI steps (line of sight, retargeting). */
+  THINK_INTERVAL: 0.25,
+  BODY_COLOR: 0x5d7a46,
+  VISOR_COLOR: 0x2f3a2a,
+};
+
+/** Looting. */
+export const LOOT = {
+  /** How close to a facade the player has to be. */
+  REACH: 4.5,
+  /** Base seconds, plus floor area and height. Bigger building, longer search. */
+  BASE_SECONDS: 5,
+  SECONDS_PER_SQUARE_METER: 0.022,
+  SECONDS_PER_LEVEL: 0.9,
+  MAX_SECONDS: 75,
+  /** Moving cancels the search. */
+  CANCEL_SPEED: 0.6,
+};
+
+/** Weapons and melee. */
+export const COMBAT = {
+  /** Degrees of the cone a shot or a swing covers. */
+  SPREAD_DEGREES: 22,
+  HIT_FLASH_SECONDS: 0.12,
+};
+
 /** Simulation. Fixed step: the server will run this exact rate. */
 export const SIMULATION = {
   FIXED_STEP: 1 / 60,

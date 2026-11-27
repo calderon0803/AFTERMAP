@@ -4,6 +4,10 @@
  * Produces a numbered command per simulation tick instead of letting gameplay
  * read the keyboard directly. That indirection is what makes the same code
  * usable later for client prediction and server reconciliation (see src/net).
+ *
+ * Held actions (move, run, jump, attack, search) travel inside the command.
+ * One-shot actions (camera, weapon selection) are plain callbacks: they are not
+ * part of the simulation and never need replaying.
  */
 
 const MOVE_KEYS = {
@@ -19,10 +23,19 @@ const MOVE_KEYS = {
 
 /**
  * @param {HTMLCanvasElement} canvas
- * @param {{ onRotate: (steps: number) => void, onZoom: (direction: number) => void, onPick: (ndcX: number, ndcY: number) => void, onToggleDebug: () => void }} handlers
+ * @param {{
+ *   onRotate: (steps: number) => void,
+ *   onZoom: (direction: number) => void,
+ *   onPick: (ndcX: number, ndcY: number) => void,
+ *   onToggleDebug: () => void,
+ *   onSelectWeapon: (slot: number) => void,
+ *   onCycleWeapon: (step: number) => void,
+ *   onUseBandage: () => void,
+ * }} handlers
  */
 export const createInput = (canvas, handlers) => {
   const pressed = new Set();
+  let pointerAttack = false;
   let sequence = 0;
 
   const onKeyDown = (event) => {
@@ -31,8 +44,14 @@ export const createInput = (canvas, handlers) => {
 
     if (event.code === 'KeyQ') handlers.onRotate(-1);
     if (event.code === 'KeyE') handlers.onRotate(1);
+    if (event.code === 'KeyR') handlers.onCycleWeapon(1);
+    if (event.code === 'KeyH') handlers.onUseBandage();
     if (event.code === 'Equal' || event.code === 'NumpadAdd') handlers.onZoom(1);
     if (event.code === 'Minus' || event.code === 'NumpadSubtract') handlers.onZoom(-1);
+    if (event.code.startsWith('Digit')) {
+      const slot = Number(event.code.slice(5));
+      if (slot >= 1 && slot <= 5) handlers.onSelectWeapon(slot);
+    }
     if (event.code === 'F3') {
       event.preventDefault();
       handlers.onToggleDebug();
@@ -41,7 +60,10 @@ export const createInput = (canvas, handlers) => {
   };
 
   const onKeyUp = (event) => pressed.delete(event.code);
-  const onBlur = () => pressed.clear();
+  const onBlur = () => {
+    pressed.clear();
+    pointerAttack = false;
+  };
 
   const onWheel = (event) => {
     event.preventDefault();
@@ -49,24 +71,38 @@ export const createInput = (canvas, handlers) => {
   };
 
   const onPointerDown = (event) => {
-    if (event.button !== 0) return;
-    const rect = canvas.getBoundingClientRect();
-    handlers.onPick(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
+    if (event.button === 0) {
+      pointerAttack = true;
+      return;
+    }
+    if (event.button === 2) {
+      // Right click inspects the cartography behind a wall; left click fights.
+      const rect = canvas.getBoundingClientRect();
+      handlers.onPick(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+    }
   };
+
+  const onPointerUp = (event) => {
+    if (event.button === 0) pointerAttack = false;
+  };
+
+  const onContextMenu = (event) => event.preventDefault();
 
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('contextmenu', onContextMenu);
 
   return {
     /**
      * Snapshot of intent for one simulation tick.
-     * @returns {{ seq: number, forward: number, strafe: number, run: boolean, jump: boolean }}
+     * @returns {{ seq: number, forward: number, strafe: number, run: boolean, jump: boolean, attack: boolean, search: boolean }}
      */
     sampleCommand: () => {
       let forward = 0;
@@ -85,6 +121,8 @@ export const createInput = (canvas, handlers) => {
         strafe: Math.max(-1, Math.min(1, strafe)),
         run: pressed.has('ShiftLeft') || pressed.has('ShiftRight'),
         jump: pressed.has('Space'),
+        attack: pointerAttack || pressed.has('KeyV'),
+        search: pressed.has('KeyF'),
       };
     },
 
@@ -94,6 +132,8 @@ export const createInput = (canvas, handlers) => {
       window.removeEventListener('blur', onBlur);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('contextmenu', onContextMenu);
     },
   };
 };

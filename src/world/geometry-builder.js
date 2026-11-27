@@ -113,6 +113,7 @@ const buildBuildings = (buildings) => {
   const geometries = [];
   const triangleCounts = [];
   const meta = [];
+  const boxes = [];
 
   for (const building of buildings) {
     const baseY = building.minH ?? 0;
@@ -156,17 +157,23 @@ const buildBuildings = (buildings) => {
 
     geometries.push(geometry);
     triangleCounts.push(position.count / 3);
+
+    const footprint = footprintOf(building.ring);
+    boxes.push(footprint.minX, footprint.minZ, footprint.maxX, footprint.maxZ);
     meta.push({
       id: building.id,
       kind: building.kind,
       name: building.name ?? null,
       height: building.h,
       levels: building.levels ?? null,
+      // Gameplay needs the footprint: looting time scales with floor space.
+      area: footprint.area,
+      centre: footprint.centre,
     });
   }
 
   if (geometries.length === 0) {
-    return { geometry: null, faceToBuilding: new Uint32Array(0), meta };
+    return { geometry: null, faceToBuilding: new Uint32Array(0), meta, boxes: new Float32Array(0) };
   }
 
   const merged = mergeGeometries(geometries, false);
@@ -180,7 +187,43 @@ const buildBuildings = (buildings) => {
     cursor += triangleCounts[i];
   }
 
-  return { geometry: merged, faceToBuilding, meta };
+  return { geometry: merged, faceToBuilding, meta, boxes: new Float32Array(boxes) };
+};
+
+/**
+ * Footprint measurements of a building ring: bounding box, true polygon area
+ * and centroid-ish centre. Used by looting and by the minimap.
+ * @param {number[]} ring flat [x, z, ...]
+ * @returns {{ minX: number, minZ: number, maxX: number, maxZ: number, area: number, centre: [number, number] }}
+ */
+const footprintOf = (ring) => {
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  let twiceArea = 0;
+
+  const count = ring.length / 2;
+  for (let i = 0; i < count; i += 1) {
+    const x = ring[i * 2];
+    const z = ring[i * 2 + 1];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+
+    const j = (i + 1) % count;
+    twiceArea += x * ring[j * 2 + 1] - ring[j * 2] * z;
+  }
+
+  return {
+    minX,
+    minZ,
+    maxX,
+    maxZ,
+    area: Math.abs(twiceArea) / 2,
+    centre: [(minX + maxX) / 2, (minZ + maxZ) / 2],
+  };
 };
 
 /**
@@ -323,7 +366,7 @@ const geometryToArrays = (geometry) => {
  * @returns {{ key: string, buildings: any, roads: any, areas: any, collision: any, meta: any[], faceToBuilding: Uint32Array }}
  */
 export const buildChunkGeometry = (chunk, chunkSize) => {
-  const { geometry, faceToBuilding, meta } = buildBuildings(chunk.buildings ?? []);
+  const { geometry, faceToBuilding, meta, boxes } = buildBuildings(chunk.buildings ?? []);
 
   return {
     key: chunk.key,
@@ -331,38 +374,12 @@ export const buildChunkGeometry = (chunk, chunkSize) => {
     roads: sinkToArrays(buildRoads(chunk.roads ?? [])),
     areas: sinkToArrays(buildAreas(chunk, chunkSize)),
     collision: buildCollision(chunk.buildings ?? []),
-    minimap: buildMinimapFootprints(chunk.buildings ?? []),
+    minimap: boxes,
     faceToBuilding,
     meta,
   };
 };
 
-/**
- * Building bounding boxes for the minimap: four floats each, instead of keeping
- * the whole chunk JSON alive just to draw a few rectangles.
- * @param {any[]} buildings
- * @returns {Float32Array} [x0, z0, x1, z1, ...]
- */
-const buildMinimapFootprints = (buildings) => {
-  const boxes = new Float32Array(buildings.length * 4);
-
-  for (let b = 0; b < buildings.length; b += 1) {
-    const ring = buildings[b].ring;
-    let minX = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxZ = -Infinity;
-
-    for (let i = 0; i < ring.length; i += 2) {
-      if (ring[i] < minX) minX = ring[i];
-      if (ring[i] > maxX) maxX = ring[i];
-      if (ring[i + 1] < minZ) minZ = ring[i + 1];
-      if (ring[i + 1] > maxZ) maxZ = ring[i + 1];
-    }
-    boxes.set([minX, minZ, maxX, maxZ], b * 4);
-  }
-  return boxes;
-};
 
 /**
  * Lists the transferable buffers of a built chunk, so the worker hands over

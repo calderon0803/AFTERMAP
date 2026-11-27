@@ -1,16 +1,17 @@
 /**
- * The player: simulation state plus its placeholder avatar.
+ * The player: simulation state, survival state, and the crewmate that shows it.
  *
  * Movement is camera relative (what the isometric view calls "up" is what W
  * does), accelerated instead of instant, and resolved by the Rapier character
- * controller. The mesh is only a representation: it is interpolated between
+ * controller. The avatar is only a representation: it is interpolated between
  * fixed steps and never drives the simulation.
  */
 
 import * as THREE from 'three';
 
-import { PLAYER } from '../config/game.config.js';
+import { AVATAR, PLAYER, SURVIVAL } from '../config/game.config.js';
 import { createCharacter } from '../physics/character.js';
+import { createCrewmate } from './avatar.js';
 
 const damp = (current, target, lambda, dt) =>
   current + (target - current) * (1 - Math.exp(-lambda * dt));
@@ -35,21 +36,15 @@ export const createPlayer = ({ scene, physics, spawn }) => {
   const character = createCharacter(physics, spawn);
 
   const group = new THREE.Group();
-  const bodyMaterial = new THREE.MeshLambertMaterial({ color: 0xd2762f });
-  const packMaterial = new THREE.MeshLambertMaterial({ color: 0x3f4a3a });
+  const crewmate = createCrewmate({
+    body: AVATAR.BODY_COLOR,
+    visor: AVATAR.VISOR_COLOR,
+    legs: AVATAR.LEG_COLOR,
+  });
 
-  const capsule = new THREE.Mesh(
-    new THREE.CapsuleGeometry(PLAYER.RADIUS, PLAYER.HEIGHT - 2 * PLAYER.RADIUS, 6, 12),
-    bodyMaterial,
-  );
-  capsule.castShadow = true;
-  group.add(capsule);
-
-  // Small pack on the back, so facing is readable from an isometric view.
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.22), packMaterial);
-  pack.position.set(0, 0.1, -0.32);
-  pack.castShadow = true;
-  group.add(pack);
+  // The avatar is modelled standing on y = 0; the group sits at the capsule centre.
+  crewmate.group.position.y = -character.centerY;
+  group.add(crewmate.group);
 
   // Isometric views hide the character behind whatever stands between them and
   // the camera. A depth-test-free silhouette drawn last keeps it readable, the
@@ -57,11 +52,13 @@ export const createPlayer = ({ scene, physics, spawn }) => {
   const silhouetteMaterial = new THREE.MeshBasicMaterial({
     color: 0xffb066,
     transparent: true,
-    opacity: 0.4,
+    opacity: 0.32,
     depthTest: false,
     depthWrite: false,
   });
-  const silhouette = new THREE.Mesh(capsule.geometry, silhouetteMaterial);
+  const silhouette = new THREE.Mesh(crewmate.bodyGeometry, silhouetteMaterial);
+  silhouette.position.y = -character.centerY + 1.05;
+  silhouette.scale.set(1, 1, 0.82);
   silhouette.renderOrder = 999;
   group.add(silhouette);
 
@@ -73,6 +70,12 @@ export const createPlayer = ({ scene, physics, spawn }) => {
   const interpolated = new THREE.Vector3();
   let facing = 0;
   let speed = 0;
+
+  let health = SURVIVAL.MAX_HEALTH;
+  let lastHurtAt = -Infinity;
+  let deadSince = null;
+  let attackReadyAt = 0;
+  let clock = 0;
 
   return {
     group,
@@ -86,6 +89,15 @@ export const createPlayer = ({ scene, physics, spawn }) => {
      * @param {number} step seconds
      */
     applyCommand: (command, yaw, step) => {
+      clock += step;
+
+      if (deadSince !== null) {
+        velocity.x = 0;
+        velocity.z = 0;
+        character.update(velocity, false, step);
+        return;
+      }
+
       // Camera-relative basis on the ground plane.
       const forwardX = -Math.sin(yaw);
       const forwardZ = -Math.cos(yaw);
@@ -111,6 +123,10 @@ export const createPlayer = ({ scene, physics, spawn }) => {
       character.update(velocity, command.jump, step);
 
       if (length > 1e-4) facing += angleDelta(facing, Math.atan2(dirX, dirZ)) * 0.35;
+
+      if (clock - lastHurtAt > SURVIVAL.REGEN_DELAY && health < SURVIVAL.MAX_HEALTH) {
+        health = Math.min(SURVIVAL.MAX_HEALTH, health + SURVIVAL.REGEN_PER_SECOND * step);
+      }
     },
 
     /**
@@ -145,6 +161,59 @@ export const createPlayer = ({ scene, physics, spawn }) => {
       interpolated.lerpVectors(previous, current, alpha);
       group.position.copy(interpolated);
       group.rotation.y = damp(group.rotation.y, facing, PLAYER.TURN_LAMBDA, dt);
+      crewmate.update(dt, deadSince === null ? speed : 0);
+
+      if (deadSince !== null) {
+        // Face down while out of action.
+        group.rotation.z = damp(group.rotation.z, Math.PI / 2.2, 6, dt);
+      } else if (group.rotation.z !== 0) {
+        group.rotation.z = damp(group.rotation.z, 0, 10, dt);
+      }
+    },
+
+    // --------------------------------------------------------------- survival
+
+    /**
+     * @param {number} amount
+     * @returns {boolean} true when this blow was fatal
+     */
+    takeDamage: (amount) => {
+      if (deadSince !== null) return false;
+      health = Math.max(0, health - amount);
+      lastHurtAt = clock;
+      if (health === 0) {
+        deadSince = clock;
+        return true;
+      }
+      return false;
+    },
+
+    /** @param {number} amount */
+    heal: (amount) => {
+      health = Math.min(SURVIVAL.MAX_HEALTH, health + amount);
+    },
+
+    /** @returns {number} */
+    health: () => health,
+    /** @returns {boolean} */
+    isDead: () => deadSince !== null,
+    /** @returns {number} seconds left before respawn, or 0 */
+    respawnIn: () =>
+      deadSince === null ? 0 : Math.max(0, SURVIVAL.RESPAWN_DELAY - (clock - deadSince)),
+
+    revive: () => {
+      deadSince = null;
+      health = SURVIVAL.MAX_HEALTH;
+      lastHurtAt = clock;
+    },
+
+    // ----------------------------------------------------------------- combat
+
+    /** @returns {boolean} */
+    canAttack: () => deadSince === null && clock >= attackReadyAt,
+    /** @param {number} cooldown */
+    registerAttack: (cooldown) => {
+      attackReadyAt = clock + cooldown;
     },
 
     /** @returns {THREE.Vector3} interpolated position, for the camera */
@@ -156,10 +225,7 @@ export const createPlayer = ({ scene, physics, spawn }) => {
 
     dispose: () => {
       scene.remove(group);
-      capsule.geometry.dispose();
-      pack.geometry.dispose();
-      bodyMaterial.dispose();
-      packMaterial.dispose();
+      crewmate.dispose();
       silhouetteMaterial.dispose();
     },
   };

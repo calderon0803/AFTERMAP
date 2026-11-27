@@ -18,6 +18,10 @@ import { STREAMING, WORLD_PATH } from '../config/game.config.js';
 import { chunkDistance, chunkIndexOf, chunkKey, parseChunkKey } from '../shared/chunks.js';
 import { createWorldMaterials } from './materials.js';
 
+/** Opacity a building drops to while it blocks the view of the player. */
+const OCCLUSION_OPACITY = 0.22;
+const OCCLUSION_LAMBDA = 11;
+
 /**
  * @param {{ scene: THREE.Scene, physics: any, manifest: any }} options
  */
@@ -91,7 +95,11 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
       geometries.push(mesh.geometry);
     }
     if (built.buildings) {
-      const mesh = new THREE.Mesh(toGeometry(built.buildings), materials.buildings);
+      // Each chunk gets its own clone so the ones standing between the camera
+      // and the player can fade on their own. Clones share the compiled
+      // program, so this costs memory, not draw calls.
+      record.buildingMaterial = materials.buildings.clone();
+      const mesh = new THREE.Mesh(toGeometry(built.buildings), record.buildingMaterial);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
@@ -183,6 +191,7 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     if (record.group) {
       scene.remove(record.group);
       for (const geometry of record.geometries ?? []) geometry.dispose();
+      record.buildingMaterial?.dispose();
     }
     if (record.hasPhysics) physics.removeChunk(key);
 
@@ -330,6 +339,109 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     return record.meta[record.faceToBuilding[hit.faceIndex]] ?? null;
   };
 
+  /**
+   * Squared distance from a point to an axis-aligned footprint box.
+   * @param {Float32Array} boxes
+   * @param {number} index building index
+   * @param {number} x
+   * @param {number} z
+   * @returns {number} 0 when the point is inside
+   */
+  const distanceToBox = (boxes, index, x, z) => {
+    const dx = Math.max(boxes[index * 4] - x, 0, x - boxes[index * 4 + 2]);
+    const dz = Math.max(boxes[index * 4 + 1] - z, 0, z - boxes[index * 4 + 3]);
+    return Math.hypot(dx, dz);
+  };
+
+  /**
+   * Chunks that could hold geometry near a point: its own and the ring around it.
+   * @param {number} x
+   * @param {number} z
+   * @returns {any[]}
+   */
+  const chunksAround = (x, z) => {
+    const cx = chunkIndexOf(x, chunkSize);
+    const cz = chunkIndexOf(z, chunkSize);
+    const found = [];
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        const record = chunks.get(chunkKey(cx + dx, cz + dz));
+        if (record?.state === 'ready' && record.minimap?.length) found.push(record);
+      }
+    }
+    return found;
+  };
+
+  /**
+   * Closest building to a point, for the looting prompt.
+   * @param {number} x
+   * @param {number} z
+   * @param {number} maxDistance meters from the facade
+   * @returns {{ meta: any, distance: number } | null}
+   */
+  const buildingNear = (x, z, maxDistance) => {
+    let best = null;
+
+    for (const record of chunksAround(x, z)) {
+      const count = record.minimap.length / 4;
+      for (let i = 0; i < count; i += 1) {
+        const distance = distanceToBox(record.minimap, i, x, z);
+        if (distance > maxDistance) continue;
+        if (!best || distance < best.distance) best = { meta: record.meta[i], distance };
+      }
+    }
+    return best;
+  };
+
+  /**
+   * Whether a point falls inside a building footprint. Used to keep spawns out
+   * of walls; the box is an over-approximation, which is what we want here.
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [margin]
+   * @returns {boolean}
+   */
+  const isInsideBuilding = (x, z, margin = 0) => {
+    for (const record of chunksAround(x, z)) {
+      const count = record.minimap.length / 4;
+      for (let i = 0; i < count; i += 1) {
+        if (distanceToBox(record.minimap, i, x, z) <= margin) return true;
+      }
+    }
+    return false;
+  };
+
+  /**
+   * Fades the buildings that stand between the camera and the player.
+   *
+   * An isometric camera spends half its time behind a roof. The player gets a
+   * silhouette drawn through walls, but zombies and the street do not, so the
+   * blocking chunk is faded out instead of leaving the player blind.
+   *
+   * @param {number} dt frame seconds
+   * @param {Set<THREE.Object3D>} occluders meshes the camera ray hit
+   */
+  const updateOcclusion = (dt, occluders) => {
+    const lerp = 1 - Math.exp(-OCCLUSION_LAMBDA * dt);
+
+    for (const record of chunks.values()) {
+      const material = record.buildingMaterial;
+      if (!material) continue;
+
+      const target = occluders.has(record.buildingMesh) ? OCCLUSION_OPACITY : 1;
+      const opacity = material.opacity + (target - material.opacity) * lerp;
+      material.opacity = Math.abs(opacity - target) < 0.004 ? target : opacity;
+
+      const transparent = material.opacity < 0.99;
+      if (material.transparent !== transparent) {
+        material.transparent = transparent;
+        // A faded wall must stop hiding what is behind it, or there is no point.
+        material.depthWrite = !transparent;
+        material.needsUpdate = true;
+      }
+    }
+  };
+
   const dispose = () => {
     for (const key of [...chunks.keys()]) disposeChunk(key);
     for (const worker of workers) worker.terminate();
@@ -348,5 +460,17 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
         return { key: record.key, cx, cz, footprints: record.minimap };
       });
 
-  return { update, stats, isReadyAt, areaProgress, pickables, featureAt, readyChunks, dispose };
+  return {
+    update,
+    stats,
+    isReadyAt,
+    areaProgress,
+    pickables,
+    featureAt,
+    readyChunks,
+    buildingNear,
+    isInsideBuilding,
+    updateOcclusion,
+    dispose,
+  };
 };

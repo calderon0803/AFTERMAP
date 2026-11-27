@@ -1,11 +1,18 @@
 {
-  "name": "Santander",
+  "name": "Torrelavega",
   "attribution": "© OpenStreetMap contributors (ODbL) cuando la fuente es overpass/file",
-  "origin": { "lat": 43.4623, "lon": -3.8096 },
-  "bbox": { "south": 43.452, "west": -3.835, "north": 43.472, "east": -3.79 },
+  "origin": { "lat": 43.3492, "lon": -4.0467 },
+  "bbox": { "south": 43.3365, "west": -4.0685, "north": 43.3625, "east": -4.0265 },
   "chunkSize": 256,
   "outputDir": "public/world",
   "seed": 20261127,
+  "water": {
+    "kind": "river",
+    "widthMeters": 48,
+    "meanderAmplitude": 130,
+    "meanderWavelength": 880,
+    "offsetX": -300
+  },
   "overpass": {
     "endpoint": "https://overpass-api.de/api/interpreter",
     "timeoutSeconds": 180

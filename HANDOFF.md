@@ -1,0 +1,190 @@
+# AFTERMAP — Documento de continuación
+
+> Para quien retome el proyecto (persona o asistente) sin haber visto las sesiones
+> anteriores. Explica qué hay, por qué está así, dónde están las trampas y qué sigue.
+
+---
+
+## 1. Qué es
+
+Videojuego 3D de supervivencia que se ejecuta **en el navegador, sin instalación**.
+Ciudad real (Torrelavega) reconstruida a partir de cartografía, cámara isométrica,
+personaje tipo *crewmate*, infectados y saqueo de edificios.
+
+Estado: **prototipo jugable completo**. Hay bucle de juego de principio a fin
+(explorar → registrar edificios → encontrar recursos y armas → pelear o huir →
+morir y reaparecer), pero no hay progresión, ni guardado, ni multijugador.
+
+## 2. Arrancar
+
+```bash
+npm install
+npm run world:demo   # genera public/world/, obligatorio la primera vez
+npm run dev          # http://localhost:5173
+```
+
+`public/world/` **no está versionado**: es salida del pipeline y se regenera. Si falta,
+la pantalla de carga lo dice con el comando exacto.
+
+Controles: en el propio HUD, abajo. Resumen: `WASD` moverse, `Shift` correr,
+`Espacio` saltar, `F` mantener para registrar un edificio, **clic izquierdo** atacar,
+`1-5`/`R` arma, `H` vendas, `Q`/`E` girar la cámara, rueda zoom,
+**clic derecho** inspeccionar un edificio, `F3` sombras.
+
+## 3. Decisiones ya tomadas (no las revisites sin motivo)
+
+Están razonadas en [docs/01-decision-tecnologica.md](docs/01-decision-tecnologica.md),
+con las alternativas descartadas y por qué. En una línea cada una:
+
+| Capa | Elección | Razón corta |
+|---|---|---|
+| Render | **Three.js** | Librería, no framework: el streaming y los draw calls son nuestros |
+| Geografía | **Pipeline propio en Node**, cero dependencias | Proyectar/trocear/recortar son ~300 líneas; GDAL y PostGIS llegarán con el relieve y el servidor |
+| Física | **Rapier** (Apache-2.0) | El mismo motor corre en Node: simulación autoritativa futura con el mismo código |
+| Build | **Vite** + JavaScript ESM + JSDoc | Restricción del proyecto: nada de TypeScript |
+| UI | **DOM + CSS** sin framework | Son unas decenas de nodos; un framework competiría con el bucle |
+| Servidor | **Ninguno**, costura preparada | Paso fijo 60 Hz, comandos numerados, interfaz de transporte |
+
+La regla que lo sostiene todo: **la cartografía no es el motor gráfico**. El pipeline
+produce chunks con polígonos ya proyectados a metros; el juego solo ve mallas y
+colisionadores. No metas datos geográficos vivos en el runtime.
+
+## 4. Mapa del código
+
+```
+config/world.config.json   zona, origen geográfico, tamaño de chunk, río o costa
+tools/                     pipeline (Node, offline): Overpass | fichero | ciudad sintética
+public/world/              salida: manifest.json + chunks/<cx>_<cz>.json  (generado)
+src/
+  config/game.config.js    TODAS las constantes de ajuste (streaming, cámara, zombis, saqueo…)
+  shared/                  proyección y direccionamiento de chunks (lo usan pipeline y cliente)
+  engine/                  renderer, cámara isométrica, bucle de paso fijo, entrada
+  world/                   streaming de chunks, worker de geometría, materiales, paleta
+  physics/                 mundo Rapier y controlador de personaje
+  game/                    ensamblado, jugador, avatar, zombis, saqueo, inventario, objetos
+  net/                     interfaz de transporte (hoy local, mañana Colyseus)
+  ui/                      HUD, minimapa, estilos
+docs/                      decisión tecnológica, arquitectura, pipeline
+```
+
+Lectura recomendada en este orden: `docs/02-arquitectura.md` →
+`src/game/game.js` (orden de un frame) → `src/world/chunk-manager.js` (streaming).
+
+## 5. Trampas que ya costaron caras
+
+Están documentadas donde corresponde, pero conviene conocerlas antes de tocar nada:
+
+1. **Controlador de personaje de Rapier.** Informa de `grounded` y aun así deja pasar
+   todo el movimiento descendente; la cápsula se hunde tick a tick. Además su *nudge*
+   por defecto (1e-4 por normal de contacto) se acumula sobre suelo horizontal y hace
+   que el personaje ascienda ~6 mm/s hasta despegar. Y `snapToGround` con 0,4 m lanzaba
+   al personaje medio metro bajo tierra cuando el rayo partía de dentro del suelo.
+   Solución en `src/physics/character.js`: `setNormalNudgeFactor(0)`, snap acotado a
+   0,1 m, empuje de contacto de 0,1 m/s y **anclaje por rayo** que impide bajar del
+   suelo. No quites el anclaje.
+2. **Cámara de sombras.** Three solo reconstruye el frustum de sombras si llamas a
+   `shadow.camera.updateProjectionMatrix()` después de cambiar `left/right/top/bottom`.
+   Sin eso las sombras existen pero cubren 10 m.
+3. **Ángulo del sol.** Con el sol alto las sombras caen detrás de los edificios, donde
+   una cámara isométrica no las ve nunca. Por eso el sol está a ~27°.
+4. **Relación de aspecto NaN.** Un `resize` con altura 0 (panel oculto) producía
+   `camera.left = NaN` y **toda la vista en blanco**, sin ningún error en consola.
+   Hay guardas en `iso-camera.js` y `renderer.js`; si alguna vez ves la pantalla lisa,
+   mira ahí primero.
+5. **Oclusión isométrica.** La mitad del tiempo el jugador está detrás de un tejado.
+   El jugador tiene silueta sin test de profundidad, y los edificios que cortan la línea
+   cámara→jugador se desvanecen (`chunkManager.updateOcclusion`). Sin eso parece que los
+   zombis "no se renderizan": están ahí, tapados.
+6. **Overpass bloqueado.** Desde la red donde se desarrolló esto, `overpass-api.de`
+   devuelve 406 por un proxy. Por eso existe el generador de ciudad sintética, que emite
+   las mismas entidades y pasa por el mismo pipeline. **`npm run world:osm` está escrito
+   pero nunca se ha probado contra la API real**: es lo primero que habría que verificar
+   desde una red que lo permita.
+
+## 6. Cómo verificar cambios
+
+El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
+
+- `npm run build` detecta errores de importación en 2 segundos.
+- El juego expone `window.aftermap.debug` con `{ scene, renderer, camera, physics,
+  player, chunkManager, horde, inventory, manifest }`. Desde la consola se puede
+  teletransportar al jugador, contar zombis, forzar saqueos o medir alturas.
+- Para simular entrada sin manos: `window.dispatchEvent(new KeyboardEvent('keydown',
+  { code: 'KeyW' }))`. Ojo: con frame rate muy bajo una pulsación corta puede caer
+  entera entre dos frames y perderse (ver §8).
+
+## 7. Qué hay implementado, con detalle
+
+**Mundo.** Pipeline en `tools/`: obtiene datos (Overpass, fichero o generador),
+normaliza a edificios/viales/áreas, proyecta a plano local en metros, trocea en chunks
+de 256 m. Los viales se densifican y se cortan por chunk; las áreas se recortan contra
+los límites del chunk (Sutherland-Hodgman) para que el río no desaparezca al descargarse
+un chunk. El generador sintético admite **costa** o **río** (`config/world.config.json`);
+Torrelavega usa río, con las calles paralelas al cauce suprimidas y las perpendiculares
+cruzándolo como puentes.
+
+**Streaming.** Tres radios independientes: dibujo 3 chunks, colisión 1, memoria 5.
+La geometría se construye en *web workers* y se sube a GPU limitada por frame. Una malla
+por capa y chunk: edificios, viales y áreas, con el color en los vértices.
+
+**Jugador.** Cápsula cinemática de Rapier con anclaje al suelo, avatar *crewmate*
+articulado (cuerpo, mochila, visor, piernas que caminan), silueta visible a través de
+muros, salud con regeneración, muerte y reaparición.
+
+**Zombis** (`src/game/zombies.js`). Sin cuerpos de física: andan sobre suelo plano y
+resuelven muros deslizando contra las cajas de los edificios que el chunk manager ya
+tiene. Una sola `InstancedMesh` para toda la horda. Población fija alrededor del jugador
+(aparecen en un anillo, desaparecen al alejarse), vagan hasta verte —línea de visión por
+rayo contra los colisionadores— y entonces persiguen. El ruido (disparos, registrar un
+edificio) los atrae.
+
+**Saqueo** (`src/game/looting.js` + `items.js`). Mantener `F` junto a una fachada inicia
+un registro cuya duración sale de la **superficie y las plantas** del edificio: desde ~6 s
+en un bajo pequeño hasta el tope de 75 s en un bloque grande. Moverse lo cancela. Al
+terminar se tira la tabla de botín según el uso del edificio (residencial, comercial,
+industrial, dotacional) y el edificio queda marcado como vacío por su id cartográfico,
+así que sigue vacío aunque el chunk se descargue y vuelva.
+
+**Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
+gastan munición. El ataque resuelve por cono, sin proyectiles.
+
+## 8. Qué falta, por orden de valor
+
+1. **Probar `npm run world:osm` contra Overpass real** y ajustar lo que chirríe con
+   geometrías de verdad (multipolígonos, alturas, viales raros).
+2. **Entrada con latch.** A frame rate bajo, un toque corto de tecla puede perderse
+   porque `keydown` y `keyup` caen entre dos frames. Retener la pulsación hasta que un
+   tick la consuma.
+3. **Relieve.** Hoy el terreno es plano (y = 0). Es el siguiente salto grande: DEM con
+   GDAL, malla de terreno por chunk y heightfield de Rapier. El anclaje por rayo del
+   personaje ya funcionaría sin cambios.
+4. **Progresión y guardado.** Hambre/sed con los recursos que ya se recogen, un refugio,
+   persistencia en `localStorage` de inventario y edificios vacíos.
+5. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
+   simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
+   Node y la reconciliación.
+6. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
+   relativo al chunk es un cambio local entre pipeline y worker.
+7. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
+8. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
+   build `-compat`. La salida es `@dimforge/rapier3d` con `vite-plugin-wasm`.
+
+## 9. Convenciones del repositorio
+
+- **Código y comentarios en inglés**; documentación y mensajes de interfaz **en castellano**.
+- **JavaScript, no TypeScript** (restricción explícita del proyecto). Tipos con JSDoc.
+- Constantes de ajuste en `src/config/game.config.js`, nunca sueltas por el código.
+- Mensajes de commit en inglés.
+- Flujo de git del propietario del repositorio: rama local nueva desde `main`, commit ahí,
+  `git switch main`, `git pull`, `git merge --no-ff <rama>`, `git push origin main`.
+  **La rama no se sube y no se abren PR.**
+- Hay un plugin de convenciones de Vue activo en el entorno del autor cuyos hooks avisan
+  al tocar CSS. **No aplican a este proyecto** (no es Vue); el autor lo indicó
+  explícitamente.
+
+## 10. Licencias
+
+Código propio. Three.js (MIT), Rapier (Apache-2.0), Vite (MIT): todas compatibles con un
+producto comercial. Si se usan datos de OpenStreetMap, la ODbL exige atribución y
+compartir las mejoras **de los datos**, no del código; el HUD muestra la atribución que
+indique `config/world.config.json`.

@@ -40,7 +40,10 @@ export const createIsoCamera = (aspect) => {
 
   const applyFrustum = () => {
     const halfHeight = viewSize / 2;
-    const halfWidth = halfHeight * currentAspect;
+    // A resize while the canvas is hidden can report a height of 0, and an
+    // aspect of NaN silently blanks the whole view: the projection matrix stops
+    // producing finite coordinates and nothing is drawn.
+    const halfWidth = halfHeight * (Number.isFinite(currentAspect) ? currentAspect : 1);
     camera.left = -halfWidth;
     camera.right = halfWidth;
     camera.top = halfHeight;
@@ -93,6 +96,7 @@ export const createIsoCamera = (aspect) => {
 
     /** @param {number} aspectRatio */
     resize: (aspectRatio) => {
+      if (!Number.isFinite(aspectRatio) || aspectRatio <= 0) return;
       currentAspect = aspectRatio;
       applyFrustum();
     },
