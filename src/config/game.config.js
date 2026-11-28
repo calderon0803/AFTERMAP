@@ -160,6 +160,18 @@ export const COMBAT = {
 export const SIMULATION = {
   FIXED_STEP: 1 / 60,
   MAX_FRAME_TIME: 0.25,
+  /**
+   * Simulation steps one frame may run to catch up. Past this the game slows
+   * down for a moment instead: catching up on a long frame makes the next frame
+   * long too, and a hitch turns into a spiral of slow frames.
+   */
+  MAX_STEPS_PER_FRAME: 4,
+};
+
+/** Spatial index of building footprints (src/world/footprint-grid.js). */
+export const FOOTPRINT_GRID = {
+  /** Cell side in meters. Queries reach at most a few meters, so they touch 1-4 cells. */
+  CELL_SIZE: 16,
 };
 
 /** Render quality. */
@@ -171,6 +183,16 @@ export const RENDER = {
   SHADOW_EXTENT: 115,
   FOG_NEAR_FACTOR: 0.5,
   FOG_FAR_FACTOR: 1.0,
+  /**
+   * Quality when the browser renders WebGL on the CPU (hardware acceleration
+   * off: SwiftShader, WARP, llvmpipe). Every pixel then costs CPU time, so the
+   * game drops what multiplies pixels: resolution, MSAA and the shadow pass.
+   */
+  SOFTWARE: {
+    PIXEL_RATIO: 0.75,
+    ANTIALIAS: false,
+    SHADOWS: false,
+  },
 };
 
 /** Where the pipeline output is served from. */

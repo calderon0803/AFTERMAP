@@ -33,6 +33,13 @@ Controles: en el propio HUD, abajo. Resumen: `WASD` moverse, `Shift` correr,
 `Q`/`E` girar la cámara, rueda zoom,
 **clic derecho** inspeccionar un edificio, `F3` sombras.
 
+**Necesita aceleración por hardware en el navegador.** Sin ella, WebGL se dibuja con el
+procesador (SwiftShader, WARP) y el juego cae por debajo de 30 fps hasta en una RTX 3070
+que con aceleración pasa de 120. El juego lo detecta al arrancar (`detectGpu` en
+`src/engine/renderer.js`): la fila **GPU** del HUD dice «sin aceleración» en rojo, avisa
+en el registro y aplica `RENDER.SOFTWARE` (resolución 0,75, sin MSAA ni sombras). Si
+alguien dice que va lento, mira esa fila antes que el código.
+
 ## 3. Decisiones ya tomadas (no las revisites sin motivo)
 
 Están razonadas en [docs/01-decision-tecnologica.md](docs/01-decision-tecnologica.md),
@@ -141,6 +148,11 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
   { code: 'KeyW' }))`. Las acciones mantenidas tienen *latch* (`src/engine/input.js`):
   un `keydown` seguido de `keyup` sin frame en medio cuenta igualmente durante un tick,
   así que un toque instantáneo basta para probar saltos o ataques.
+- **Para medir rendimiento**, envuelve los métodos de los objetos de `debug` con
+  `performance.now()` (se llaman por propiedad, así que se pueden sustituir en caliente) y
+  cuenta por paso de simulación, no por frame. El panel de navegador oculto de las
+  herramientas limita los fps y hace poco fiables los tiempos de GPU: compara costes de
+  CPU por llamada, no fps.
 
 ## 7. Qué hay implementado, con detalle
 
@@ -173,7 +185,9 @@ muros, salud con regeneración, muerte y reaparición.
 
 **Zombis** (`src/game/zombies.js`). Sin cuerpos de física: andan sobre suelo plano y
 resuelven muros deslizando contra las cajas de los edificios que el chunk manager ya
-tiene. Una sola `InstancedMesh` para toda la horda. Población fija alrededor del jugador
+tiene, indexadas por chunk en una rejilla de 16 m (`src/world/footprint-grid.js`): cada
+zombi pregunta varias veces por paso, y recorrer todas las cajas de los 9 chunks vecinos
+era lo más caro de la simulación (~2 ms por paso; ahora ~0,1 ms). Una sola `InstancedMesh` para toda la horda. Población fija alrededor del jugador
 (aparecen en un anillo, desaparecen al alejarse), vagan hasta verte —línea de visión por
 rayo contra los colisionadores— y entonces persiguen. El ruido (disparos, registrar un
 edificio) los atrae.

@@ -11,20 +11,46 @@ import * as THREE from 'three';
 import { RENDER, STREAMING } from '../config/game.config.js';
 import { FOG_COLOR, SKY_COLOR } from '../world/palette.js';
 
+/** Renderer strings of WebGL implementations that run on the CPU. */
+const SOFTWARE_RENDERERS = /swiftshader|llvmpipe|softpipe|software|basic render driver|microsoft basic|warp/i;
+
+/**
+ * Which GPU the browser renders with. Probed on a throwaway canvas because the
+ * answer decides how the real context is created (MSAA cannot change later).
+ * @returns {{ name: string, software: boolean }}
+ */
+export const detectGpu = () => {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return { name: 'sin WebGL2', software: true };
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const raw = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  // "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002488) Direct3D11 ...)" -> the model.
+  const angle = /^ANGLE \([^,]*,\s*([^,]+?)(?:\s*\(0x[0-9a-f]+\))?(?:\s+Direct3D.*|\s+OpenGL.*|\s+Vulkan.*)?,/i.exec(raw);
+  return { name: (angle ? angle[1] : raw).trim(), software: SOFTWARE_RENDERERS.test(raw) };
+};
+
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {number} chunkSize
  */
 export const createRenderer = (canvas, chunkSize) => {
+  const gpu = detectGpu();
+  const quality = gpu.software
+    ? { maxPixelRatio: RENDER.SOFTWARE.PIXEL_RATIO, antialias: RENDER.SOFTWARE.ANTIALIAS, shadows: RENDER.SOFTWARE.SHADOWS }
+    : { maxPixelRatio: RENDER.MAX_PIXEL_RATIO, antialias: true, shadows: RENDER.SHADOWS };
+  const pixelRatio = () =>
+    gpu.software ? quality.maxPixelRatio : Math.min(window.devicePixelRatio, quality.maxPixelRatio);
+
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: quality.antialias,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER.MAX_PIXEL_RATIO));
+  renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled = RENDER.SHADOWS;
+  renderer.shadowMap.enabled = quality.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
@@ -41,7 +67,9 @@ export const createRenderer = (canvas, chunkSize) => {
   scene.add(hemisphere);
 
   const sun = new THREE.DirectionalLight(0xffeeda, 2.3);
-  sun.castShadow = RENDER.SHADOWS;
+  // Always a caster: whether shadows are drawn is shadowMap.enabled, which the
+  // player can toggle at runtime.
+  sun.castShadow = true;
   sun.shadow.mapSize.set(RENDER.SHADOW_MAP_SIZE, RENDER.SHADOW_MAP_SIZE);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 600;
@@ -74,9 +102,9 @@ export const createRenderer = (canvas, chunkSize) => {
     // Ignore the zero-sized resize a hidden canvas reports.
     if (window.innerWidth === 0 || window.innerHeight === 0) return;
     renderer.setSize(window.innerWidth, window.innerHeight, false);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, RENDER.MAX_PIXEL_RATIO));
+    renderer.setPixelRatio(pixelRatio());
     camera.resize(window.innerWidth / window.innerHeight);
   };
 
-  return { renderer, scene, sun, followSun, resize };
+  return { renderer, scene, sun, followSun, resize, gpu };
 };

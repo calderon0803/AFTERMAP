@@ -106,6 +106,17 @@ body {
   min-width: 190px;
 }
 
+/* GPU names are long; the full one is in the tooltip. */
+.stat-gpu {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-gpu--software {
+  color: var(--ui-danger);
+}
+
 .bottom-left {
   grid-column: 1;
   grid-row: 3;

@@ -37,11 +37,13 @@ export const createLoop = ({ fixedUpdate, render }) => {
     accumulator += dt;
     metrics.ticks = 0;
 
-    while (accumulator >= SIMULATION.FIXED_STEP) {
+    while (accumulator >= SIMULATION.FIXED_STEP && metrics.ticks < SIMULATION.MAX_STEPS_PER_FRAME) {
       fixedUpdate(SIMULATION.FIXED_STEP);
       accumulator -= SIMULATION.FIXED_STEP;
       metrics.ticks += 1;
     }
+    // Still behind after the step budget: drop the backlog (see MAX_STEPS_PER_FRAME).
+    if (accumulator >= SIMULATION.FIXED_STEP) accumulator %= SIMULATION.FIXED_STEP;
 
     render(accumulator / SIMULATION.FIXED_STEP, dt);
     metrics.frameMs = performance.now() - startedAt;

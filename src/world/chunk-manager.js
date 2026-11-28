@@ -16,6 +16,7 @@ import * as THREE from 'three';
 
 import { STREAMING, WORLD_PATH } from '../config/game.config.js';
 import { chunkDistance, chunkIndexOf, chunkKey, parseChunkKey } from '../shared/chunks.js';
+import { createFootprintGrid } from './footprint-grid.js';
 import { createWorldMaterials } from './materials.js';
 
 /** Opacity a building drops to while it blocks the view of the player. */
@@ -37,6 +38,10 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
 
   /** @type {Map<string, any>} key -> chunk record */
   const chunks = new Map();
+  /** Bumped whenever a chunk becomes ready or goes away; invalidates footprintCache. */
+  let footprintVersion = 0;
+  /** Ready records around the last queried chunk: queries come in bursts from the same area. */
+  const footprintCache = { cx: NaN, cz: NaN, version: -1, records: /** @type {any[]} */ ([]) };
   /** Keys queued for download, nearest first. */
   let fetchQueue = [];
   let activeFetches = 0;
@@ -119,11 +124,18 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     record.faceToBuilding = built.faceToBuilding;
     record.collision = built.collision;
     record.minimap = built.minimap;
+    {
+      const [cx, cz] = parseChunkKey(built.key);
+      record.footprints = built.minimap?.length
+        ? createFootprintGrid(built.minimap, cx * chunkSize, cz * chunkSize, chunkSize)
+        : null;
+    }
     record.triangles = geometries.reduce(
       (sum, geometry) => sum + geometry.getAttribute('position').count / 3,
       0,
     );
     record.state = 'ready';
+    footprintVersion += 1;
   };
 
   /**
@@ -202,6 +214,7 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
 
     record.state = 'disposed';
     chunks.delete(key);
+    footprintVersion += 1;
   };
 
   /**
@@ -345,36 +358,31 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
   };
 
   /**
-   * Squared distance from a point to an axis-aligned footprint box.
-   * @param {Float32Array} boxes
-   * @param {number} index building index
+   * Ready chunks whose footprint index could hold a box within `reach` of a
+   * point. Buildings can stick out of their chunk, so the neighbours are
+   * always included: a footprint is indexed in the chunk that owns it.
+   * Calls `visit` until it returns true.
    * @param {number} x
    * @param {number} z
-   * @returns {number} 0 when the point is inside
+   * @param {(record: any) => boolean | void} visit
    */
-  const distanceToBox = (boxes, index, x, z) => {
-    const dx = Math.max(boxes[index * 4] - x, 0, x - boxes[index * 4 + 2]);
-    const dz = Math.max(boxes[index * 4 + 1] - z, 0, z - boxes[index * 4 + 3]);
-    return Math.hypot(dx, dz);
-  };
-
-  /**
-   * Chunks that could hold geometry near a point: its own and the ring around it.
-   * @param {number} x
-   * @param {number} z
-   * @returns {any[]}
-   */
-  const chunksAround = (x, z) => {
+  const forEachFootprintChunk = (x, z, visit) => {
     const cx = chunkIndexOf(x, chunkSize);
     const cz = chunkIndexOf(z, chunkSize);
-    const found = [];
-    for (let dx = -1; dx <= 1; dx += 1) {
-      for (let dz = -1; dz <= 1; dz += 1) {
-        const record = chunks.get(chunkKey(cx + dx, cz + dz));
-        if (record?.state === 'ready' && record.minimap?.length) found.push(record);
+    const cache = footprintCache;
+    if (cache.cx !== cx || cache.cz !== cz || cache.version !== footprintVersion) {
+      cache.cx = cx;
+      cache.cz = cz;
+      cache.version = footprintVersion;
+      cache.records = [];
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dz = -1; dz <= 1; dz += 1) {
+          const record = chunks.get(chunkKey(cx + dx, cz + dz));
+          if (record?.state === 'ready' && record.footprints) cache.records.push(record);
+        }
       }
     }
-    return found;
+    for (const record of cache.records) if (visit(record)) return;
   };
 
   /**
@@ -386,15 +394,12 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
    */
   const buildingNear = (x, z, maxDistance) => {
     let best = null;
-
-    for (const record of chunksAround(x, z)) {
-      const count = record.minimap.length / 4;
-      for (let i = 0; i < count; i += 1) {
-        const distance = distanceToBox(record.minimap, i, x, z);
-        if (distance > maxDistance) continue;
-        if (!best || distance < best.distance) best = { meta: record.meta[i], distance };
+    forEachFootprintChunk(x, z, (record) => {
+      const hit = record.footprints.nearest(x, z, maxDistance);
+      if (hit && (!best || hit.distance < best.distance)) {
+        best = { meta: record.meta[hit.index], distance: hit.distance };
       }
-    }
+    });
     return best;
   };
 
@@ -407,13 +412,12 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
    * @returns {boolean}
    */
   const isInsideBuilding = (x, z, margin = 0) => {
-    for (const record of chunksAround(x, z)) {
-      const count = record.minimap.length / 4;
-      for (let i = 0; i < count; i += 1) {
-        if (distanceToBox(record.minimap, i, x, z) <= margin) return true;
-      }
-    }
-    return false;
+    let inside = false;
+    forEachFootprintChunk(x, z, (record) => {
+      inside = record.footprints.anyWithin(x, z, margin);
+      return inside;
+    });
+    return inside;
   };
 
   /**
