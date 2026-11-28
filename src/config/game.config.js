@@ -66,6 +66,49 @@ export const SURVIVAL = {
   RESPAWN_DELAY: 3,
 };
 
+/** Hunger and thirst, both 0..MAX where MAX is sated. */
+export const NEEDS = {
+  MAX: 100,
+  /** Full to empty in 20 minutes of walking around. */
+  HUNGER_PER_SECOND: 100 / (20 * 60),
+  /** Full to empty in 12 minutes: water is the tighter loop. */
+  THIRST_PER_SECOND: 100 / (12 * 60),
+  /** Running burns through both faster. */
+  RUN_MULTIPLIER: 1.6,
+  /** Health lost per second for each need that is at zero. */
+  EMPTY_DAMAGE_PER_SECOND: 1.2,
+  /** Health only regenerates while both needs are above this. */
+  REGEN_THRESHOLD: 25,
+  /** First warning in the log. */
+  WARN_AT: 25,
+  FOOD_RESTORES: 35,
+  WATER_RESTORES: 40,
+  /** Needs never come back from a respawn below this. */
+  RESPAWN_LEVEL: 60,
+};
+
+/** A searched building the player has fortified. */
+export const SHELTER = {
+  /** Scrap spent boarding it up. */
+  SCRAP_COST: 5,
+  /** No new zombie appears this close to it. */
+  SAFE_RADIUS: 45,
+  /** Distance from the spot it was claimed from that counts as being home. */
+  HOME_RADIUS: 10,
+  /** At home: health regenerates this much faster and needs drain this much slower. */
+  REGEN_MULTIPLIER: 3,
+  NEEDS_MULTIPLIER: 0.5,
+};
+
+/** Progress kept in the browser between sessions. */
+export const SAVE = {
+  KEY_PREFIX: 'aftermap.save',
+  /** Bump when the saved shape changes incompatibly; older saves are ignored. */
+  VERSION: 1,
+  /** Seconds of play between autosaves (also saved when the tab is hidden or closed). */
+  INTERVAL: 10,
+};
+
 /** The infected. */
 export const ZOMBIES = {
   /** Active zombies around the player. Cost is bounded by this, not by the map. */

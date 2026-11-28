@@ -165,6 +165,24 @@ body {
   overflow: hidden;
 }
 
+.bar--thin {
+  height: 4px;
+  margin: 3px 0 6px;
+}
+
+.vitals__needs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.vitals__shelter b {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .bar i {
   display: block;
   height: 100%;

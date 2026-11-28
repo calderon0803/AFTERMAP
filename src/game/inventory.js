@@ -83,5 +83,22 @@ export const createInventory = () => {
 
     /** Changes whenever anything moved, so the HUD only redraws when it must. */
     version: () => version,
+
+    /** @returns {{ items: [string, number][], weapons: string[], equipped: string }} */
+    snapshot: () => ({ items: [...items.entries()], weapons: [...weapons], equipped }),
+
+    /** @param {{ items?: [string, number][], weapons?: string[], equipped?: string } | undefined} data */
+    restore: (data) => {
+      if (!data) return;
+      items.clear();
+      for (const [id, count] of data.items ?? []) {
+        if (typeof id === 'string' && Number.isFinite(count) && count > 0) items.set(id, Math.floor(count));
+      }
+      weapons.clear();
+      weapons.add('fists');
+      for (const id of data.weapons ?? []) if (WEAPONS[id]) weapons.add(id);
+      equipped = data.equipped && weapons.has(data.equipped) ? data.equipped : 'fists';
+      version += 1;
+    },
   };
 };

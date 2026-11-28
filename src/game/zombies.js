@@ -68,6 +68,8 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
 
   const ray = new physics.RAPIER.Ray({ x: 0, y: EYE_HEIGHT, z: 0 }, { x: 0, y: 0, z: 1 });
   let spawnCredit = 0;
+  /** @type {{ x: number, z: number, radius: number } | null} no spawns inside */
+  let safeZone = null;
   let alive = 0;
   let kills = 0;
   let clock = 0;
@@ -130,6 +132,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
 
       if (!chunkManager.isReadyAt(x, z)) continue;
       if (chunkManager.isInsideBuilding(x, z, 1.4)) continue;
+      if (safeZone && Math.hypot(x - safeZone.x, z - safeZone.z) < safeZone.radius) continue;
 
       slot.alive = true;
       slot.x = x;
@@ -314,6 +317,11 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
     positions: () => pool.filter((zombie) => zombie.alive),
 
     counts: () => ({ alive, kills }),
+
+    /** @param {{ x: number, z: number, radius: number } | null} zone where nothing may appear */
+    setSafeZone: (zone) => {
+      safeZone = zone;
+    },
 
     clear: () => {
       for (const zombie of pool) zombie.alive = false;

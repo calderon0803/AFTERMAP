@@ -6,7 +6,7 @@
  * rebuild (inventory, weapon slots) are only touched when their version changes.
  */
 
-import { SURVIVAL } from '../config/game.config.js';
+import { NEEDS, SURVIVAL } from '../config/game.config.js';
 import { displayNameOf, WEAPONS } from '../game/items.js';
 import { formatLatLon } from '../shared/projection.js';
 
@@ -40,6 +40,11 @@ export const createHud = () => {
     speed: byId('pos-speed'),
     health: byId('vital-health'),
     healthBar: byId('vital-health-bar'),
+    hunger: byId('vital-hunger'),
+    hungerBar: byId('vital-hunger-bar'),
+    thirst: byId('vital-thirst'),
+    thirstBar: byId('vital-thirst-bar'),
+    shelter: byId('vital-shelter'),
     weaponName: byId('weapon-name'),
     weaponAmmo: byId('weapon-ammo'),
     weaponSlots: byId('weapon-slots'),
@@ -135,6 +140,22 @@ export const createHud = () => {
           : healthRatio > 0.3
             ? 'var(--ui-accent)'
             : 'var(--ui-danger)';
+
+      for (const [value, label, bar] of [
+        [data.hunger, nodes.hunger, nodes.hungerBar],
+        [data.thirst, nodes.thirst, nodes.thirstBar],
+      ]) {
+        const ratio = value / NEEDS.MAX;
+        label.textContent = String(Math.ceil(value));
+        bar.style.width = `${Math.max(0, ratio) * 100}%`;
+        bar.style.backgroundColor =
+          value > NEEDS.WARN_AT ? 'var(--ui-good)' : value > 0 ? 'var(--ui-accent)' : 'var(--ui-danger)';
+      }
+
+      nodes.shelter.textContent = data.shelter
+        ? // Distance first: a long building name must not push it out of view.
+          `${data.shelter.distance < 10 ? 'aquí' : `${Math.round(data.shelter.distance)} m`} · ${data.shelter.label}`
+        : 'ninguno';
 
       const weapon = WEAPONS[data.weaponId];
       nodes.weaponName.textContent = weapon.name;

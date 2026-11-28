@@ -73,6 +73,8 @@ export const createPlayer = ({ scene, physics, spawn }) => {
 
   let health = SURVIVAL.MAX_HEALTH;
   let lastHurtAt = -Infinity;
+  /** 0 blocks regeneration (starving), 1 is normal, more is resting at the shelter. */
+  let regenFactor = 1;
   let deadSince = null;
   let attackReadyAt = 0;
   let clock = 0;
@@ -125,7 +127,7 @@ export const createPlayer = ({ scene, physics, spawn }) => {
       if (length > 1e-4) facing += angleDelta(facing, Math.atan2(dirX, dirZ)) * 0.35;
 
       if (clock - lastHurtAt > SURVIVAL.REGEN_DELAY && health < SURVIVAL.MAX_HEALTH) {
-        health = Math.min(SURVIVAL.MAX_HEALTH, health + SURVIVAL.REGEN_PER_SECOND * step);
+        health = Math.min(SURVIVAL.MAX_HEALTH, health + SURVIVAL.REGEN_PER_SECOND * regenFactor * step);
       }
     },
 
@@ -195,6 +197,16 @@ export const createPlayer = ({ scene, physics, spawn }) => {
 
     /** @returns {number} */
     health: () => health,
+
+    /** @param {number} factor 0 blocks regeneration, 1 is normal */
+    setRegenFactor: (factor) => {
+      regenFactor = factor;
+    },
+
+    /** Restores a saved health value without counting as being hurt. */
+    setHealth: (value) => {
+      health = Math.max(1, Math.min(SURVIVAL.MAX_HEALTH, value));
+    },
     /** @returns {boolean} */
     isDead: () => deadSince !== null,
     /** @returns {number} seconds left before respawn, or 0 */
