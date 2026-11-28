@@ -110,8 +110,9 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
   player, chunkManager, horde, inventory, manifest }`. Desde la consola se puede
   teletransportar al jugador, contar zombis, forzar saqueos o medir alturas.
 - Para simular entrada sin manos: `window.dispatchEvent(new KeyboardEvent('keydown',
-  { code: 'KeyW' }))`. Ojo: con frame rate muy bajo una pulsación corta puede caer
-  entera entre dos frames y perderse (ver §8).
+  { code: 'KeyW' }))`. Las acciones mantenidas tienen *latch* (`src/engine/input.js`):
+  un `keydown` seguido de `keyup` sin frame en medio cuenta igualmente durante un tick,
+  así que un toque instantáneo basta para probar saltos o ataques.
 
 ## 7. Qué hay implementado, con detalle
 
@@ -152,21 +153,18 @@ gastan munición. El ataque resuelve por cono, sin proyectiles.
 
 1. **Probar `npm run world:osm` contra Overpass real** y ajustar lo que chirríe con
    geometrías de verdad (multipolígonos, alturas, viales raros).
-2. **Entrada con latch.** A frame rate bajo, un toque corto de tecla puede perderse
-   porque `keydown` y `keyup` caen entre dos frames. Retener la pulsación hasta que un
-   tick la consuma.
-3. **Relieve.** Hoy el terreno es plano (y = 0). Es el siguiente salto grande: DEM con
+2. **Relieve.** Hoy el terreno es plano (y = 0). Es el siguiente salto grande: DEM con
    GDAL, malla de terreno por chunk y heightfield de Rapier. El anclaje por rayo del
    personaje ya funcionaría sin cambios.
-4. **Progresión y guardado.** Hambre/sed con los recursos que ya se recogen, un refugio,
+3. **Progresión y guardado.** Hambre/sed con los recursos que ya se recogen, un refugio,
    persistencia en `localStorage` de inventario y edificios vacíos.
-5. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
+4. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
    simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
    Node y la reconciliación.
-6. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
+5. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
    relativo al chunk es un cambio local entre pipeline y worker.
-7. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
-8. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
+6. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
+7. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
    build `-compat`. La salida es `@dimforge/rapier3d` con `vite-plugin-wasm`.
 
 ## 9. Convenciones del repositorio
