@@ -2,8 +2,9 @@
  * Projection + chunking: intermediate features (degrees) -> world chunks (meters).
  *
  * This is where cartography stops being cartography and becomes game data.
- * Output coordinates are absolute world meters so a chunk can be read on its own;
- * the obvious next optimisation is chunk-relative packed binary (see docs 01, §7.5).
+ * Output coordinates are absolute world meters, rounded to the centimetre; the
+ * binary chunk codec (src/shared/chunk-codec.js) relies on that grid to store them
+ * losslessly as chunk-relative integers.
  */
 
 import { chunkIndexOf, chunkKey } from '../../src/shared/chunks.js';

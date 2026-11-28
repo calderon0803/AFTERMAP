@@ -76,7 +76,8 @@ Evaluados: GeoJSON, Turf.js, GDAL/OGR, PostGIS, osmtogeojson, tippecanoe.
 1. obtiene datos (Overpass API, fichero `.osm.json` / GeoJSON local, o generador sintético),
 2. normaliza a entidades propias (edificios, viales, áreas),
 3. **proyecta** a un plano local en metros (ENU equirectangular anclado a un origen),
-4. **trocea** en chunks de 256 m y escribe un `manifest.json` más un JSON por chunk.
+4. **trocea** en chunks de 256 m y escribe un `manifest.json` más un fichero binario por
+   chunk (o JSON con `--format json`, para depurar).
 
 Por qué así:
 
@@ -155,9 +156,9 @@ Plan: **Node + Colyseus (MIT) + PostgreSQL/PostGIS**.
    (agua, parques) se quedan con el anillo exterior.
 4. **Alturas estimadas.** Donde OSM no da `height` ni `building:levels` se aplica una altura
    por tipología: el skyline es plausible, no exacto.
-5. **Chunks en JSON.** Cómodo de depurar, no óptimo en tamaño. El salto natural es binario
-   (`Float32Array` empaquetado) más compresión; el formato de chunk ya está aislado tras el
-   pipeline y el worker, así que es un cambio local.
+5. **Chunks binarios sin compresión propia.** El formato (`src/shared/chunk-codec.js`)
+   usa centímetros enteros relativos al chunk y *varints*, y deja la compresión general al
+   servidor HTTP (gzip/brotli). Lo que queda de peso es sobre todo la tabla de cadenas.
 6. **Rapier es el mayor coste de descarga.** La build `-compat` incorpora el WASM en
    base64: 4,3 MB de bundle, 1,65 MB comprimido, frente a 545 kB (139 kB comprimidos) del
    resto del juego. Está aislado en su propio chunk mediante importación dinámica, así que

@@ -56,7 +56,7 @@ colisionadores. No metas datos geográficos vivos en el runtime.
 ```
 config/world.config.json   zona, origen geográfico, tamaño de chunk, río o costa
 tools/                     pipeline (Node, offline): Overpass | fichero | ciudad sintética
-public/world/              salida: manifest.json + chunks/<cx>_<cz>.json  (generado)
+public/world/              salida: manifest.json + chunks/<cx>_<cz>.bin  (generado)
 src/
   config/game.config.js    TODAS las constantes de ajuste (streaming, cámara, zombis, saqueo…)
   shared/                  proyección y direccionamiento de chunks (lo usan pipeline y cliente)
@@ -142,6 +142,17 @@ un chunk. El generador sintético admite **costa** o **río** (`config/world.con
 Torrelavega usa río, con las calles paralelas al cauce suprimidas y las perpendiculares
 cruzándolo como puentes.
 
+**Formato de chunk** (`src/shared/chunk-codec.js`). Binario, compartido por el pipeline
+(codifica en Node) y el worker (decodifica). Coordenadas en **centímetros enteros
+relativos a la esquina del chunk**, como diferencias entre vértices consecutivos en
+*varint* zigzag; cadenas (ids, tipos, nombres) en una tabla sin repetir. Es **sin
+pérdida**: decodificado es idéntico al JSON, porque el pipeline ya redondea al centímetro.
+Torrelavega: 0,75 MB frente a 2,0 MB en JSON (0,45 frente a 0,62 MB con gzip). El hilo
+principal ya no interpreta nada: descarga los bytes y los **transfiere** al worker sin
+copiarlos. `--format json` sigue disponible para depurar el pipeline; el manifiesto dice
+qué formato tiene el mundo. Cambiar el formato exige subir `CHUNK_FORMAT_VERSION`, y el
+juego pide entonces regenerar el mundo.
+
 **Streaming.** Tres radios independientes: dibujo 3 chunks, colisión 1, memoria 5.
 La geometría se construye en *web workers* y se sube a GPU limitada por frame. Una malla
 por capa y chunk: edificios, viales y áreas, con el color en los vértices.
@@ -193,10 +204,8 @@ sigue sin guardar. Cambiar el formato exige subir `SAVE.VERSION`.
 2. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
    simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
    Node y la reconciliación.
-3. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
-   relativo al chunk es un cambio local entre pipeline y worker.
-4. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
-5. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
+3. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
+4. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
    build `-compat`. La salida es `@dimforge/rapier3d` con `vite-plugin-wasm`.
 
 ## 9. Convenciones del repositorio

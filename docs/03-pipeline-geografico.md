@@ -78,8 +78,14 @@ habría que trabajar por regiones con origen propio.
 ```
 public/world/
   manifest.json          origen, tamaño de chunk, límites, punto de aparición, índice
-  chunks/<cx>_<cz>.json  edificios, viales y áreas de ese chunk, en metros
+  chunks/<cx>_<cz>.bin   edificios, viales y áreas de ese chunk (src/shared/chunk-codec.js)
 ```
+
+Los chunks son binarios: coordenadas en centímetros enteros relativos a la esquina del
+chunk, como diferencias entre vértices consecutivos en *varint* zigzag, y una tabla de
+cadenas. Es sin pérdida (el pipeline ya redondea al centímetro), ocupa ~37 % del JSON y se
+decodifica en el worker. Con `--format json` se escriben en JSON legible, para depurar; el
+campo `format` del manifiesto le dice al juego cuál leer.
 
 El punto de aparición es el vértice de vial más cercano al origen del mundo: el jugador
 empieza en una calle, no dentro de un edificio.
@@ -90,9 +96,6 @@ empieza en una calle, no dentro de un edificio.
   recortarlo por chunk y un heightfield por chunk en Rapier.
 - **Huecos en áreas.** Las áreas (agua, parques) se quedan con su anillo exterior: una
   isla en un estanque se pinta como agua.
-- **Formato binario.** JSON es cómodo de depurar y caro de transportar. Empaquetar los
-  anillos en `Float32Array` relativos al chunk reduciría mucho el tamaño, y el cambio queda
-  contenido entre el pipeline y el worker.
 - **Aceras y mobiliario.** Requieren offsets de polígono: ahí es donde entraría Turf.js.
 - **Servidor de chunks.** Cuando llegue el multijugador, PostGIS puede generar los chunks
   bajo demanda en vez de servirlos como ficheros estáticos.
