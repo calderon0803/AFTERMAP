@@ -20,22 +20,16 @@ const AUTOSTEP_MIN_WIDTH = 0.2;
 const CONTROLLER_OFFSET = 0.02;
 
 /**
- * How far below the character snap-to-ground may look for a floor.
- * Kept short on purpose: when the capsule is already touching the floor, the
- * cast that looks for ground starts inside it, finds nothing and snaps by the
- * full distance. With 0.4 m that threw the character half a metre underground
- * in a single tick, deep enough that the controller never recovered.
+ * How far a grounded character follows the floor down in one tick (stepping off
+ * a kerb) instead of starting to fall. Above this it is a drop, and it falls.
+ *
+ * Rapier's own snap-to-ground is deliberately not used: it needs a downward
+ * request every tick, and on flat ground any downward request sinks the capsule
+ * into the floor until the controller blocks horizontal movement (see update).
  */
-const SNAP_TO_GROUND = 0.1;
+const GROUND_FOLLOW = AUTOSTEP_HEIGHT;
 
-/**
- * Downward speed applied while grounded, only to keep contact with the floor.
- * It must stay well under CONTROLLER_OFFSET per tick (0.02 m at 60 Hz), or the
- * character pushes itself into the ground instead of resting on it.
- */
-const GROUND_STICK_SPEED = 0.1;
-
-/** Hover the controller leaves after landing, removed when the character is grounded. */
+/** Hover above the resting height that still counts as standing on the floor. */
 const GROUND_SETTLE_BAND = CONTROLLER_OFFSET * 2;
 
 /** How far below the feet the ground probe still looks for a floor. */
@@ -68,7 +62,6 @@ export const createCharacter = (physics, spawn) => {
   controller.setNormalNudgeFactor(0);
 
   controller.enableAutostep(AUTOSTEP_HEIGHT, AUTOSTEP_MIN_WIDTH, true);
-  controller.enableSnapToGround(SNAP_TO_GROUND);
   controller.setMaxSlopeClimbAngle(MAX_SLOPE_CLIMB);
   controller.setMinSlopeSlideAngle(MIN_SLOPE_SLIDE);
   controller.setApplyImpulsesToDynamicBodies(true);
@@ -108,8 +101,18 @@ export const createCharacter = (physics, spawn) => {
      * @param {number} step seconds
      */
     update: (velocity, wantsJump, step) => {
+      // Vertical motion is ours, not the controller's, while grounded.
+      //
+      // Rapier's controller only slides cleanly over flat ground when it is not
+      // asked to move down. Any downward request (gravity, a "stick to the
+      // floor" speed, its own snap-to-ground) sinks the capsule a little into
+      // the floor; the controller then sees a contact at time of impact zero
+      // with a tilted normal and refuses most horizontal movement. On flat
+      // ground the character covered a tenth of its speed, in bursts, and could
+      // stall for good. So a grounded character hands the controller horizontal
+      // movement only, and the floor ray below decides its height.
       if (grounded) {
-        verticalSpeed = wantsJump ? PLAYER.JUMP_SPEED : -GROUND_STICK_SPEED;
+        verticalSpeed = wantsJump ? PLAYER.JUMP_SPEED : 0;
       } else {
         verticalSpeed += PLAYER.GRAVITY * step;
       }
@@ -121,36 +124,36 @@ export const createCharacter = (physics, spawn) => {
       });
 
       const movement = controller.computedMovement();
-      grounded = controller.computedGrounded();
+      const wasGrounded = grounded;
 
       const current = body.translation();
       const nextX = current.x + movement.x;
       let nextY = current.y + movement.y;
       const nextZ = current.z + movement.z;
 
-      // Ground clamp.
+      // Ground anchor.
       //
-      // Rapier's controller reports "grounded" while still letting the whole
-      // requested downward movement through, so the capsule drifts into the
-      // floor tick after tick and only stops once it is half a metre deep.
-      // Asking the world where the floor is and refusing to go below it costs
-      // one ray cast and makes resting height exact, independent of frame rate.
+      // One ray straight down decides where the floor is. The character never
+      // goes below it (this also recovers it if a chunk's colliders appear
+      // while the capsule is inside them), and a grounded character follows it
+      // down small steps instead of falling. It rests one controller offset
+      // above the floor, not on it: that offset is the skin Rapier keeps
+      // between the capsule and everything else, and a capsule pressed flush
+      // against the floor reads as penetrating it.
+      grounded = false;
       const floorY = floorHeightUnder(nextX, nextY, nextZ);
-      if (floorY !== null) {
-        const restingY = floorY + centerY;
-        if (nextY < restingY) {
-          // Never below the floor. Also recovers if a chunk's colliders appear
-          // while the capsule is inside them.
+      if (floorY !== null && verticalSpeed <= 0) {
+        const restingY = floorY + centerY + CONTROLLER_OFFSET;
+        const above = nextY - restingY;
+        if (above <= GROUND_SETTLE_BAND || (wasGrounded && above <= GROUND_FOLLOW)) {
           nextY = restingY;
           grounded = true;
-        } else if (grounded && nextY - restingY <= GROUND_SETTLE_BAND) {
-          // The controller stops short of contact by its offset, which would
-          // leave the character hovering a couple of centimetres. A jump is far
-          // above this band, so it is not affected.
-          nextY = restingY;
+          verticalSpeed = 0;
         }
+      } else if (floorY !== null) {
+        // Rising (a jump): only refuse to go below the floor.
+        nextY = Math.max(nextY, floorY + centerY + CONTROLLER_OFFSET);
       }
-      if (grounded && verticalSpeed < 0) verticalSpeed = 0;
 
       body.setNextKinematicTranslation({ x: nextX, y: nextY, z: nextZ });
     },

@@ -79,9 +79,15 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    por defecto (1e-4 por normal de contacto) se acumula sobre suelo horizontal y hace
    que el personaje ascienda ~6 mm/s hasta despegar. Y `snapToGround` con 0,4 m lanzaba
    al personaje medio metro bajo tierra cuando el rayo partía de dentro del suelo.
-   Solución en `src/physics/character.js`: `setNormalNudgeFactor(0)`, snap acotado a
-   0,1 m, empuje de contacto de 0,1 m/s y **anclaje por rayo** que impide bajar del
-   suelo. No quites el anclaje.
+   Y peor: **cualquier petición de movimiento descendente** sobre suelo plano (gravedad,
+   un "empuje" hacia el suelo, su propio `snapToGround`) mete la cápsula en el suelo y el
+   controlador bloquea casi todo el avance horizontal: el personaje iba a una décima de
+   su velocidad, a tirones, y podía quedarse clavado.
+   Solución en `src/physics/character.js`: `setNormalNudgeFactor(0)`, sin `snapToGround`,
+   y mientras está en el suelo **el controlador solo recibe movimiento horizontal**; la
+   altura la decide un **anclaje por rayo**, que reposa la cápsula un `CONTROLLER_OFFSET`
+   por encima del suelo (no pegada a él) y la hace seguir escalones hacia abajo. No quites
+   el anclaje ni vuelvas a pedir movimiento vertical estando en el suelo.
 2. **Cámara de sombras.** Three solo reconstruye el frustum de sombras si llamas a
    `shadow.camera.updateProjectionMatrix()` después de cambiar `left/right/top/bottom`.
    Sin eso las sombras existen pero cubren 10 m.
