@@ -8,6 +8,11 @@
  * Held actions (move, run, jump, attack, search) travel inside the command.
  * One-shot actions (camera, weapon selection) are plain callbacks: they are not
  * part of the simulation and never need replaying.
+ *
+ * Held actions are latched: a key that went down counts as held for at least
+ * the next sampled tick, even if it was released before that tick ran. At a low
+ * frame rate a short tap can fit entirely between two frames; without the latch
+ * the simulation would never see it.
  */
 
 const MOVE_KEYS = {
@@ -35,12 +40,16 @@ const MOVE_KEYS = {
  */
 export const createInput = (canvas, handlers) => {
   const pressed = new Set();
+  /** Keys that went down since the last sampled tick; cleared on sampling. */
+  const latched = new Set();
   let pointerAttack = false;
+  let pointerAttackLatched = false;
   let sequence = 0;
 
   const onKeyDown = (event) => {
     if (event.repeat) return;
     pressed.add(event.code);
+    latched.add(event.code);
 
     if (event.code === 'KeyQ') handlers.onRotate(-1);
     if (event.code === 'KeyE') handlers.onRotate(1);
@@ -62,7 +71,9 @@ export const createInput = (canvas, handlers) => {
   const onKeyUp = (event) => pressed.delete(event.code);
   const onBlur = () => {
     pressed.clear();
+    latched.clear();
     pointerAttack = false;
+    pointerAttackLatched = false;
   };
 
   const onWheel = (event) => {
@@ -73,6 +84,7 @@ export const createInput = (canvas, handlers) => {
   const onPointerDown = (event) => {
     if (event.button === 0) {
       pointerAttack = true;
+      pointerAttackLatched = true;
       return;
     }
     if (event.button === 2) {
@@ -105,25 +117,32 @@ export const createInput = (canvas, handlers) => {
      * @returns {{ seq: number, forward: number, strafe: number, run: boolean, jump: boolean, attack: boolean, search: boolean }}
      */
     sampleCommand: () => {
+      const held = (code) => pressed.has(code) || latched.has(code);
+
       let forward = 0;
       let strafe = 0;
-      for (const code of pressed) {
+      for (const code in MOVE_KEYS) {
+        if (!held(code)) continue;
         const axis = MOVE_KEYS[code];
-        if (!axis) continue;
         strafe += axis[0];
         forward += axis[1];
       }
       sequence += 1;
 
-      return {
+      const command = {
         seq: sequence,
         forward: Math.max(-1, Math.min(1, forward)),
         strafe: Math.max(-1, Math.min(1, strafe)),
-        run: pressed.has('ShiftLeft') || pressed.has('ShiftRight'),
-        jump: pressed.has('Space'),
-        attack: pointerAttack || pressed.has('KeyV'),
-        search: pressed.has('KeyF'),
+        run: held('ShiftLeft') || held('ShiftRight'),
+        jump: held('Space'),
+        attack: pointerAttack || pointerAttackLatched || held('KeyV'),
+        search: held('KeyF'),
       };
+
+      // Each tap is guaranteed one tick; after that only physically held keys count.
+      latched.clear();
+      pointerAttackLatched = false;
+      return command;
     },
 
     dispose: () => {
