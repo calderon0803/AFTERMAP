@@ -25,9 +25,16 @@ npm run world:file -- --input data/raw/ciudad.json  # JSON de Overpass local
 ### 1. Fuente
 
 **Overpass** (`tools/lib/overpass.js`): una consulta por caja envolvente con `out geom`,
-que trae las coordenadas de los nodos en línea y evita una segunda resolución. Si la red o
+que trae las coordenadas de los nodos en línea y evita una segunda resolución. Ante
+429/502/503/504 (instancia pública saturada) reintenta con espera creciente. Si la red o
 un proxy lo impiden, el error lo dice y propone descargar el JSON a mano y usar
 `--source file`.
+
+**Conversión** (`tools/lib/osm-to-features.js`): los miembros de una relación se cosen
+en anillos cerrados y cada anillo interior se asigna al exterior que lo contiene. Se
+descarta lo que no está a pie de calle (túneles, `location=underground`, `layer<0`) y
+los tejados sobre pilares (`building=roof|carport`). Las plazas `highway=* area=yes`
+pasan a área pavimentada.
 
 **Generador sintético** (`tools/lib/synthetic-city.js`): retícula de calles con jitter
 determinista, manzanas subdivididas en parcelas por bisección recursiva, alturas por
@@ -81,8 +88,8 @@ empieza en una calle, no dentro de un edificio.
 
 - **Relieve.** Hoy el terreno es plano (y = 0). El paso natural: un DEM, GDAL para
   recortarlo por chunk y un heightfield por chunk en Rapier.
-- **Multipolígonos completos.** Las relaciones OSM se reducen a sus anillos exteriores; los
-  patios de manzana modelados como huecos se pierden.
+- **Huecos en áreas.** Las áreas (agua, parques) se quedan con su anillo exterior: una
+  isla en un estanque se pinta como agua.
 - **Formato binario.** JSON es cómodo de depurar y caro de transportar. Empaquetar los
   anillos en `Float32Array` relativos al chunk reduciría mucho el tamaño, y el cambio queda
   contenido entre el pipeline y el worker.

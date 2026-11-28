@@ -102,11 +102,17 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    El jugador tiene silueta sin test de profundidad, y los edificios que cortan la línea
    cámara→jugador se desvanecen (`chunkManager.updateOcclusion`). Sin eso parece que los
    zombis "no se renderizan": están ahí, tapados.
-6. **Overpass bloqueado.** Desde la red donde se desarrolló esto, `overpass-api.de`
-   devuelve 406 por un proxy. Por eso existe el generador de ciudad sintética, que emite
-   las mismas entidades y pasa por el mismo pipeline. **`npm run world:osm` está escrito
-   pero nunca se ha probado contra la API real**: es lo primero que habría que verificar
-   desde una red que lo permita.
+6. **Overpass.** Desde la red donde empezó el proyecto, `overpass-api.de` devolvía 406
+   por un proxy; por eso existe el generador de ciudad sintética. Desde otra red
+   `npm run world:osm` funciona (Torrelavega: ~8 MB, ~40 s, 4476 edificios), pero la
+   instancia pública a veces responde 502/503/429: el cliente reintenta solo. Para iterar
+   sobre el conversor, descarga una vez a `data/raw/` y usa `world:file`.
+   Lo que los datos reales obligaron a resolver (en `tools/lib/osm-to-features.js`):
+   contornos de multipolígono partidos en varias vías (se cosen), patios (anillos
+   interiores, ahora huecos con muros), túneles y edificios subterráneos (fuera),
+   marquesinas y tejadillos `building=roof|carport` (fuera: saldrían como bloques
+   macizos), plazas `highway=* area=yes` (área pavimentada, no calle), carriles bici y
+   caminos, y casetas, garajes y cuadras (una planta salvo etiqueta).
 
 ## 6. Cómo verificar cambios
 
@@ -158,20 +164,18 @@ gastan munición. El ataque resuelve por cono, sin proyectiles.
 
 ## 8. Qué falta, por orden de valor
 
-1. **Probar `npm run world:osm` contra Overpass real** y ajustar lo que chirríe con
-   geometrías de verdad (multipolígonos, alturas, viales raros).
-2. **Relieve.** Hoy el terreno es plano (y = 0). Es el siguiente salto grande: DEM con
+1. **Relieve.** Hoy el terreno es plano (y = 0). Es el siguiente salto grande: DEM con
    GDAL, malla de terreno por chunk y heightfield de Rapier. El anclaje por rayo del
    personaje ya funcionaría sin cambios.
-3. **Progresión y guardado.** Hambre/sed con los recursos que ya se recogen, un refugio,
+2. **Progresión y guardado.** Hambre/sed con los recursos que ya se recogen, un refugio,
    persistencia en `localStorage` de inventario y edificios vacíos.
-4. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
+3. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
    simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
    Node y la reconciliación.
-5. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
+4. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
    relativo al chunk es un cambio local entre pipeline y worker.
-6. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
-7. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
+5. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
+6. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
    build `-compat`. La salida es `@dimforge/rapier3d` con `vite-plugin-wasm`.
 
 ## 9. Convenciones del repositorio
