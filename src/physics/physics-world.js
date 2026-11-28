@@ -9,7 +9,10 @@
  * run in Node the day the server becomes authoritative.
  */
 
-/** @type {any} Loaded on demand by initPhysics so the WASM is its own bundle chunk. */
+/**
+ * @type {any} Loaded on demand by initPhysics, so Rapier is its own bundle chunk
+ * and its WASM a separate file the browser compiles while it downloads.
+ */
 let RAPIER = null;
 
 const GRAVITY = { x: 0, y: -19.6, z: 0 };
@@ -18,12 +21,22 @@ const GROUND_THICKNESS = 2;
 
 /**
  * Loads the Rapier WASM module. Must be awaited once before anything else.
+ *
+ * The browser uses Rapier's bundler build: it imports its .wasm as an ES module
+ * (vite-plugin-wasm turns that into a streamed instantiation of a separate
+ * file), so it is ready once imported. Node cannot load that build
+ * (extensionless imports, a .wasm module), so Node code passes the -compat
+ * build, same version, which inlines the WASM and needs init():
+ *
+ *   await initPhysics(() => import('@dimforge/rapier3d-compat'));
+ *
+ * @param {() => Promise<any>} [load] how to obtain the Rapier module
  * @returns {Promise<void>}
  */
-export const initPhysics = async () => {
-  const module = await import('@dimforge/rapier3d-compat');
+export const initPhysics = async (load = () => import('@dimforge/rapier3d')) => {
+  const module = await load();
   RAPIER = module.default ?? module;
-  await RAPIER.init();
+  if (typeof RAPIER.init === 'function') await RAPIER.init();
 };
 
 export const createPhysicsWorld = () => {

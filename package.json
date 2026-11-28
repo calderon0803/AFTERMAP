@@ -13,10 +13,12 @@
     "world:file": "node tools/build-world.js --source file"
   },
   "dependencies": {
-    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@dimforge/rapier3d": "0.21.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "vite": "^7.1.0"
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "vite": "^7.1.0",
+    "vite-plugin-wasm": "^3.6.0"
   }
 }
