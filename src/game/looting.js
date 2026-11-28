@@ -107,6 +107,17 @@ export const createLooting = ({ chunkManager, inventory, random = Math.random })
     /** @returns {number} */
     searchedCount: () => searched,
 
+    /** @returns {{ emptied: string[], searched: number }} */
+    snapshot: () => ({ emptied: [...emptied], searched }),
+
+    /** @param {{ emptied?: string[], searched?: number } | undefined} data */
+    restore: (data) => {
+      if (!data) return;
+      emptied.clear();
+      for (const id of data.emptied ?? []) if (typeof id === 'string') emptied.add(id);
+      searched = Number.isFinite(data.searched) ? data.searched : emptied.size;
+    },
+
     /**
      * @param {{ id: string, count: number }[]} found
      * @returns {string}

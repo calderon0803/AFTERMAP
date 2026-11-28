@@ -36,6 +36,9 @@ const MOVE_KEYS = {
  *   onSelectWeapon: (slot: number) => void,
  *   onCycleWeapon: (step: number) => void,
  *   onUseBandage: () => void,
+ *   onEat: () => void,
+ *   onDrink: () => void,
+ *   onClaimShelter: () => void,
  * }} handlers
  */
 export const createInput = (canvas, handlers) => {
@@ -55,6 +58,9 @@ export const createInput = (canvas, handlers) => {
     if (event.code === 'KeyE') handlers.onRotate(1);
     if (event.code === 'KeyR') handlers.onCycleWeapon(1);
     if (event.code === 'KeyH') handlers.onUseBandage();
+    if (event.code === 'KeyC') handlers.onEat();
+    if (event.code === 'KeyB') handlers.onDrink();
+    if (event.code === 'KeyG') handlers.onClaimShelter();
     if (event.code === 'Equal' || event.code === 'NumpadAdd') handlers.onZoom(1);
     if (event.code === 'Minus' || event.code === 'NumpadSubtract') handlers.onZoom(-1);
     if (event.code.startsWith('Digit')) {

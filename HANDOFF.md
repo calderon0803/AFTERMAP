@@ -12,8 +12,9 @@ Ciudad real (Torrelavega) reconstruida a partir de cartografía, cámara isomét
 personaje tipo *crewmate*, infectados y saqueo de edificios.
 
 Estado: **prototipo jugable completo**. Hay bucle de juego de principio a fin
-(explorar → registrar edificios → encontrar recursos y armas → pelear o huir →
-morir y reaparecer), pero no hay progresión, ni guardado, ni multijugador.
+(explorar → registrar edificios → encontrar recursos y armas → comer y beber →
+fortificar un refugio → pelear o huir → morir y reaparecer en el refugio), y la partida
+se guarda en el navegador. No hay multijugador.
 
 ## 2. Arrancar
 
@@ -28,7 +29,8 @@ la pantalla de carga lo dice con el comando exacto.
 
 Controles: en el propio HUD, abajo. Resumen: `WASD` moverse, `Shift` correr,
 `Espacio` saltar, `F` mantener para registrar un edificio, **clic izquierdo** atacar,
-`1-5`/`R` arma, `H` vendas, `Q`/`E` girar la cámara, rueda zoom,
+`1-5`/`R` arma, `H` vendas, `C` comer, `B` beber, `G` fortificar refugio,
+`Q`/`E` girar la cámara, rueda zoom,
 **clic derecho** inspeccionar un edificio, `F3` sombras.
 
 ## 3. Decisiones ya tomadas (no las revisites sin motivo)
@@ -120,8 +122,11 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 
 - `npm run build` detecta errores de importación en 2 segundos.
 - El juego expone `window.aftermap.debug` con `{ scene, renderer, camera, physics,
-  player, chunkManager, horde, inventory, manifest }`. Desde la consola se puede
-  teletransportar al jugador, contar zombis, forzar saqueos o medir alturas.
+  player, chunkManager, horde, inventory, needs, shelter, looting, manifest }`. Desde la
+  consola se puede teletransportar al jugador, contar zombis, forzar saqueos o medir alturas.
+- **La partida se guarda sola**, también al recargar. Para probar desde cero usa
+  `window.aftermap.resetSave()`: borrar `localStorage` a mano no basta, porque el guardado
+  de `pagehide` lo vuelve a escribir al recargar. `window.aftermap.save()` fuerza un guardado.
 - Para simular entrada sin manos: `window.dispatchEvent(new KeyboardEvent('keydown',
   { code: 'KeyW' }))`. Las acciones mantenidas tienen *latch* (`src/engine/input.js`):
   un `keydown` seguido de `keyup` sin frame en medio cuenta igualmente durante un tick,
@@ -162,20 +167,36 @@ así que sigue vacío aunque el chunk se descargue y vuelva.
 **Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
 gastan munición. El ataque resuelve por cono, sin proyectiles.
 
+**Hambre y sed** (`src/game/needs.js`). Bajan con el tiempo (la sed antes: 12 min frente a
+20) y más rápido corriendo. A cero quitan vida, y la vida solo se regenera con las dos por
+encima del 25 %. `C` come y `B` bebe, con la comida y el agua del saqueo.
+
+**Refugio** (`src/game/shelter.js`). `G` junto a un edificio **ya registrado** lo fortifica
+por 5 de chatarra. Al morir reapareces en el punto desde el que lo fortificaste (fuera del
+edificio, así que es un sitio seguro), no aparecen zombis a menos de 45 m, y a su lado la
+vida se regenera el triple de rápido y el hambre y la sed bajan a la mitad. Se marca en el
+minimapa y, si queda fuera, en el borde, señalando el camino. Fortificar otro edificio
+traslada el refugio.
+
+**Guardado** (`src/game/save.js`). `localStorage`, una ranura por mundo
+(`aftermap.save.v1.<nombre>.<fuente>`): los ids de edificio solo valen para el mundo del
+que salieron. Guarda inventario, armas, edificios vaciados, vida, hambre, sed, refugio y
+posición cada 10 s, al ocultar la pestaña y al cerrarla. Si se guarda estando muerto, se
+guarda ya la reaparición. Si el almacenamiento falla (ventana privada, cuota), el juego
+sigue sin guardar. Cambiar el formato exige subir `SAVE.VERSION`.
+
 ## 8. Qué falta, por orden de valor
 
 1. **Relieve.** Hoy el terreno es plano (y = 0). Es el siguiente salto grande: DEM con
    GDAL, malla de terreno por chunk y heightfield de Rapier. El anclaje por rayo del
    personaje ya funcionaría sin cambios.
-2. **Progresión y guardado.** Hambre/sed con los recursos que ya se recogen, un refugio,
-   persistencia en `localStorage` de inventario y edificios vacíos.
-3. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
+2. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
    simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
    Node y la reconciliación.
-4. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
+3. **Formato de chunk binario.** JSON es cómodo y caro; empaquetar en `Float32Array`
    relativo al chunk es un cambio local entre pipeline y worker.
-5. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
-6. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
+4. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
+5. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
    build `-compat`. La salida es `@dimforge/rapier3d` con `vite-plugin-wasm`.
 
 ## 9. Convenciones del repositorio

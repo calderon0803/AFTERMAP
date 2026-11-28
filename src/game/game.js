@@ -11,7 +11,16 @@
 
 import * as THREE from 'three';
 
-import { LOOT, RENDER, STREAMING, WORLD_PATH, ZOMBIES } from '../config/game.config.js';
+import {
+  LOOT,
+  NEEDS,
+  RENDER,
+  SAVE,
+  SHELTER,
+  STREAMING,
+  WORLD_PATH,
+  ZOMBIES,
+} from '../config/game.config.js';
 import { createIsoCamera } from '../engine/iso-camera.js';
 import { createInput } from '../engine/input.js';
 import { createLoop } from '../engine/loop.js';
@@ -24,7 +33,10 @@ import { createChunkManager } from '../world/chunk-manager.js';
 import { createMinimap } from '../ui/minimap.js';
 import { createInventory } from './inventory.js';
 import { createLooting } from './looting.js';
+import { createNeeds } from './needs.js';
 import { createPlayer } from './player.js';
+import { createSaveSlot } from './save.js';
+import { createShelter } from './shelter.js';
 import { createZombieHorde } from './zombies.js';
 import { displayNameOf, lootDurationOf } from './items.js';
 
@@ -58,6 +70,15 @@ export const createGame = async ({ canvas, hud }) => {
   const manifest = await loadManifest();
   hud.setWorld(manifest);
 
+  const saveSlot = createSaveSlot(manifest);
+  const saved = saveSlot.load();
+  const savedPosition = saved?.position;
+  /** Where the player appears: where they left off, or the world's spawn. */
+  const startPoint =
+    Number.isFinite(savedPosition?.x) && Number.isFinite(savedPosition?.z)
+      ? { x: savedPosition.x, z: savedPosition.z }
+      : manifest.spawn;
+
   hud.setBoot('Arrancando el motor de física…', 0.25);
   await initPhysics();
   const physics = createPhysicsWorld();
@@ -68,10 +89,27 @@ export const createGame = async ({ canvas, hud }) => {
   const projector = createProjector(manifest.origin.lat, manifest.origin.lon);
 
   const chunkManager = createChunkManager({ scene, physics, manifest });
-  const player = createPlayer({ scene, physics, spawn: manifest.spawn });
+  const player = createPlayer({ scene, physics, spawn: startPoint });
   const horde = createZombieHorde({ scene, physics, chunkManager });
   const inventory = createInventory();
   const looting = createLooting({ chunkManager, inventory });
+  const needs = createNeeds();
+  const shelter = createShelter({ inventory, looting });
+
+  /** Keeps the horde away from the shelter, whenever the shelter changes. */
+  const syncSafeZone = () => {
+    const home = shelter.current();
+    horde.setSafeZone(home ? { x: home.door.x, z: home.door.z, radius: SHELTER.SAFE_RADIUS } : null);
+  };
+
+  if (saved) {
+    inventory.restore(saved.inventory);
+    looting.restore(saved.looting);
+    needs.restore(saved.needs);
+    shelter.restore(saved.shelter);
+    if (Number.isFinite(saved.health) && saved.health > 0) player.setHealth(saved.health);
+    syncSafeZone();
+  }
   const minimap = createMinimap(
     /** @type {HTMLCanvasElement} */ (document.getElementById('minimap')),
     manifest.chunkSize,
@@ -97,6 +135,33 @@ export const createGame = async ({ canvas, hud }) => {
 
   const say = (text, tone = 'info') => hud.pushEvent(text, tone, clock);
 
+  // ------------------------------------------------------------------ saving
+  let sinceSave = 0;
+  let savingEnabled = true;
+
+  const saveNow = () => {
+    if (!savingEnabled) return;
+    sinceSave = 0;
+    const position = player.simulationPosition();
+    // Saving mid-death would bring the player back dead: save the respawn instead.
+    const home = shelter.current();
+    const dead = player.isDead();
+    saveSlot.write({
+      position: dead ? (home ? home.door : manifest.spawn) : { x: position.x, z: position.z },
+      health: dead ? 0 : player.health(),
+      inventory: inventory.snapshot(),
+      looting: looting.snapshot(),
+      needs: needs.snapshot(),
+      shelter: shelter.snapshot(),
+    });
+  };
+
+  const onHidden = () => {
+    if (document.visibilityState === 'hidden') saveNow();
+  };
+  document.addEventListener('visibilitychange', onHidden);
+  window.addEventListener('pagehide', saveNow);
+
   const input = createInput(canvas, {
     onRotate: (steps) => camera.rotate(steps),
     onZoom: (direction) => camera.zoom(direction),
@@ -112,6 +177,30 @@ export const createGame = async ({ canvas, hud }) => {
       player.heal(BANDAGE_HEAL);
       say(`Te vendas las heridas (+${BANDAGE_HEAL})`, 'good');
     },
+    onEat: () => {
+      if (player.isDead()) return;
+      if (needs.hunger() >= NEEDS.MAX - 1) return say('No tienes hambre');
+      if (!inventory.consume('food', 1)) return say('No te queda comida', 'bad');
+      say(`Comes algo (+${Math.round(needs.eat())} saciedad)`, 'good');
+    },
+    onDrink: () => {
+      if (player.isDead()) return;
+      if (needs.thirst() >= NEEDS.MAX - 1) return say('No tienes sed');
+      if (!inventory.consume('water', 1)) return say('No te queda agua', 'bad');
+      say(`Bebes (+${Math.round(needs.drink())} hidratación)`, 'good');
+    },
+    onClaimShelter: () => {
+      if (player.isDead()) return;
+      const position = player.simulationPosition();
+      const candidate = looting.candidateAt(position.x, position.z);
+      const label = candidate ? (candidate.meta.name ?? `${candidate.meta.kind} · ${Math.round(candidate.meta.area)} m²`) : '';
+      const result = shelter.claim(candidate, position, label);
+      say(result.message, result.ok ? 'good' : 'bad');
+      if (result.ok) {
+        syncSafeZone();
+        saveNow();
+      }
+    },
     onPick: (x, y) => {
       pointer.set(x, y);
       raycaster.setFromCamera(pointer, camera.camera);
@@ -121,7 +210,7 @@ export const createGame = async ({ canvas, hud }) => {
     },
   });
 
-  camera.snapTo(new THREE.Vector3(manifest.spawn.x, 1, manifest.spawn.z));
+  camera.snapTo(new THREE.Vector3(startPoint.x, 1, startPoint.z));
 
   // --------------------------------------------------------------- preload
   // The player must not spawn in the void: wait for the ground under the spawn
@@ -130,10 +219,10 @@ export const createGame = async ({ canvas, hud }) => {
   await new Promise((resolve) => {
     const pump = () => {
       // Boot is not frame-budget bound: upload as fast as the chunks arrive.
-      chunkManager.update(manifest.spawn.x, manifest.spawn.z, 16);
+      chunkManager.update(startPoint.x, startPoint.z, 16);
       const { ready, total } = chunkManager.areaProgress(
-        manifest.spawn.x,
-        manifest.spawn.z,
+        startPoint.x,
+        startPoint.z,
         STREAMING.PHYSICS_RADIUS,
       );
       hud.setBoot(
@@ -150,6 +239,7 @@ export const createGame = async ({ canvas, hud }) => {
   });
 
   let tick = 0;
+
 
   /**
    * Swings or shoots whatever is equipped.
@@ -231,15 +321,32 @@ export const createGame = async ({ canvas, hud }) => {
 
     if (player.isDead()) {
       if (player.respawnIn() === 0) {
+        const home = shelter.current();
         player.revive();
-        player.teleport(manifest.spawn);
+        player.teleport(home ? home.door : manifest.spawn);
+        needs.recover();
         horde.clear();
-        say('Vuelves en ti lejos de la horda', 'good');
+        say(home ? `Vuelves en ti en tu refugio: ${home.label}` : 'Vuelves en ti lejos de la horda', 'good');
       }
     } else {
       if (command.attack && player.canAttack()) attack(position);
       lootState = updateLooting(command.search, position, step);
+
+      const atHome = shelter.isHome(position.x, position.z);
+      const state = needs.update(step, {
+        running: command.run && player.speed() > 0.5,
+        drainMultiplier: atHome ? SHELTER.NEEDS_MULTIPLIER : 1,
+      });
+      for (const warning of state.warnings) say(warning, 'bad');
+      player.setRegenFactor(state.canRegenerate ? (atHome ? SHELTER.REGEN_MULTIPLIER : 1) : 0);
+      if (state.damage > 0 && player.takeDamage(state.damage)) {
+        looting.cancel();
+        say(needs.thirst() <= 0 ? 'Caes deshidratado' : 'Caes de inanición', 'bad');
+      }
     }
+
+    sinceSave += step;
+    if (sinceSave >= SAVE.INTERVAL) saveNow();
 
     horde.fixedUpdate(step, position, (damage) => {
       const fatal = player.takeDamage(damage);
@@ -289,7 +396,8 @@ export const createGame = async ({ canvas, hud }) => {
     chunkManager.updateOcclusion(dt, occluders);
 
     const zombies = horde.positions();
-    minimap.update(dt, simulation, player.facing(), chunkManager.readyChunks(), zombies);
+    const home = shelter.current();
+    minimap.update(dt, simulation, player.facing(), chunkManager.readyChunks(), zombies, home?.door ?? null);
 
     renderer.render(scene, camera.camera);
 
@@ -299,9 +407,14 @@ export const createGame = async ({ canvas, hud }) => {
       const candidate = looting.candidateAt(simulation.x, simulation.z);
       if (candidate) {
         const emptied = looting.isEmptied(candidate.meta.id);
-        prompt = emptied
-          ? { text: 'Este edificio ya está vacío', blocked: true }
-          : {
+        prompt = shelter.isShelter(candidate.meta.id)
+          ? { text: 'Tu refugio · aquí te recuperas antes', blocked: false }
+          : emptied
+            ? {
+                text: `Vacío · G fortificar como refugio (${SHELTER.SCRAP_COST} chatarra)`,
+                blocked: inventory.countOf('scrap') < SHELTER.SCRAP_COST,
+              }
+            : {
               text: `F · registrar ${candidate.meta.kind} (${lootDurationOf(candidate.meta, LOOT).toFixed(0)} s)`,
               blocked: false,
             };
@@ -336,6 +449,9 @@ export const createGame = async ({ canvas, hud }) => {
       speed: player.speed(),
       grounded: player.isGrounded(),
       health: player.health(),
+      hunger: needs.hunger(),
+      thirst: needs.thirst(),
+      shelter: home ? { label: home.label, distance: shelter.distanceFrom(simulation.x, simulation.z) } : null,
       dead: player.isDead(),
       respawnIn: player.respawnIn(),
       weaponId,
@@ -363,15 +479,32 @@ export const createGame = async ({ canvas, hud }) => {
 
   return {
     /** Handles for the console while developing; nothing in the game uses them. */
-    debug: { scene, renderer, camera, physics, player, chunkManager, horde, inventory, manifest },
+    debug: { scene, renderer, camera, physics, player, chunkManager, horde, inventory, needs, shelter, looting, manifest },
+
+    /** Writes the current progress to the browser now. */
+    save: saveNow,
+
+    /** Forgets the saved progress for this world and starts over. */
+    resetSave: () => {
+      savingEnabled = false;
+      saveSlot.clear();
+      window.location.reload();
+    },
 
     start: () => {
       hud.hideBoot();
       loop.start();
-      say('Torrelavega. Registra edificios, evita a los infectados.');
+      say(
+        saved
+          ? `Partida recuperada: ${looting.searchedCount()} ${looting.searchedCount() === 1 ? 'edificio registrado' : 'edificios registrados'}`
+          : `${manifest.name}. Registra edificios, evita a los infectados.`,
+      );
     },
     dispose: () => {
+      saveNow();
       loop.stop();
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', saveNow);
       window.removeEventListener('resize', onResize);
       input.dispose();
       horde.dispose();

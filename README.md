@@ -30,6 +30,8 @@ generada. Si falta, la pantalla de carga lo dice.
 | Clic izquierdo | Atacar con el arma equipada |
 | `1` – `5` / `R` | Elegir o rotar arma |
 | `H` | Usar vendas |
+| `C` / `B` | Comer / beber |
+| `G` | Fortificar como refugio el edificio registrado que tienes delante |
 | `Q` / `E` | Girar la cámara en pasos de 90° |
 | Rueda, `+` / `-` | Zoom |
 | Clic derecho | Inspeccionar un edificio (id, uso, altura, plantas, superficie) |
@@ -47,7 +49,13 @@ Apareces en una calle de Torrelavega con las manos vacías.
   disparar mucho, y registrar un edificio también.
 - **Las armas** van de los puños a un rifle, pasando por la palanca, la pistola y la
   escopeta. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
-- Si caes, reapareces lejos de la horda conservando la mochila.
+- **El hambre y la sed** bajan con el tiempo, más rápido si corres. A cero te quitan
+  vida, y sin comer ni beber no te recuperas: come (`C`) y bebe (`B`) lo que encuentres.
+- **Un refugio**: un edificio que ya hayas registrado se puede fortificar con chatarra
+  (`G`). Allí te recuperas antes, los infectados no aparecen cerca y es donde vuelves si
+  caes.
+- Si caes, reapareces en tu refugio (o lejos de la horda si no tienes) conservando la mochila.
+- **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.
 
 ## Stack
 

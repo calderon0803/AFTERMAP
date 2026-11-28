@@ -25,8 +25,9 @@ export const createMinimap = (canvas, chunkSize) => {
    * @param {number} facing
    * @param {{ cx: number, cz: number, footprints: Float32Array }[]} chunks
    * @param {{ x: number, z: number }[]} [zombies]
+   * @param {{ x: number, z: number } | null} [shelter]
    */
-  const update = (dt, player, facing, chunks, zombies = []) => {
+  const update = (dt, player, facing, chunks, zombies = [], shelter = null) => {
     sinceRedraw += dt;
     if (sinceRedraw < REDRAW_INTERVAL) return;
     sinceRedraw = 0;
@@ -67,6 +68,18 @@ export const createMinimap = (canvas, chunkSize) => {
       const y = toScreenY(zombie.z);
       if (x < 0 || y < 0 || x > size || y > size) continue;
       context.fillRect(x - 1.5, y - 1.5, 3, 3);
+    }
+
+    // Shelter: a green square, pinned to the edge when it is off the map so it
+    // still points the way home.
+    if (shelter) {
+      const margin = 6;
+      const x = Math.min(size - margin, Math.max(margin, toScreenX(shelter.x)));
+      const y = Math.min(size - margin, Math.max(margin, toScreenY(shelter.z)));
+      context.fillStyle = '#7fa05a';
+      context.fillRect(x - 4, y - 4, 8, 8);
+      context.strokeStyle = '#14171a';
+      context.strokeRect(x - 4, y - 4, 8, 8);
     }
 
     // Player: a triangle pointing where the character faces.
