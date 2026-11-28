@@ -91,6 +91,8 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    Si añades terreno nuevo (el relieve), regístralo en `isTerrain`.
    Para probar cambios aquí, simula en Node con el mundo real (`createPhysicsWorld` +
    `createCharacter`) y barre **todas** las direcciones: los fallos dependen del ángulo.
+   En Node, carga la física con `initPhysics(() => import('@dimforge/rapier3d-compat'))`
+   (ver trampa 7).
 2. **Cámara de sombras.** Three solo reconstruye el frustum de sombras si llamas a
    `shadow.camera.updateProjectionMatrix()` después de cambiar `left/right/top/bottom`.
    Sin eso las sombras existen pero cubren 10 m.
@@ -115,6 +117,14 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    marquesinas y tejadillos `building=roof|carport` (fuera: saldrían como bloques
    macizos), plazas `highway=* area=yes` (área pavimentada, no calle), carriles bici y
    caminos, y casetas, garajes y cuadras (una planta salvo etiqueta).
+7. **Dos paquetes de Rapier.** El navegador usa `@dimforge/rapier3d`, la build para
+   *bundlers*: importa su `.wasm` como módulo ES y `vite-plugin-wasm` lo convierte en un
+   fichero aparte que el navegador compila mientras lo descarga. Node no puede cargar esa
+   build (importaciones sin extensión, un `.wasm` como módulo), así que para Node está
+   `@dimforge/rapier3d-compat` como dependencia de desarrollo, que lleva el WASM dentro.
+   `initPhysics()` acepta cuál cargar. **Los dos van fijados a la misma versión exacta**:
+   si actualizas uno, actualiza el otro, o las pruebas en Node dejarán de representar
+   lo que corre en el navegador.
 
 ## 6. Cómo verificar cambios
 
@@ -205,8 +215,6 @@ sigue sin guardar. Cambiar el formato exige subir `SAVE.VERSION`.
    simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
    Node y la reconciliación.
 3. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
-4. **Peso de Rapier.** 4,3 MB de bundle (1,65 MB comprimido) por el WASM en base64 de la
-   build `-compat`. La salida es `@dimforge/rapier3d` con `vite-plugin-wasm`.
 
 ## 9. Convenciones del repositorio
 

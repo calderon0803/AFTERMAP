@@ -117,7 +117,8 @@ núcleo de un producto comercial a largo plazo. **Jolt**: excelente, pero su bin
 menos maduro y su fuerte (ragdolls, vehículos, mundos grandes de escritorio) no es nuestro
 cuello de botella. **Cannon-es**: JS puro, más lento y sin mantenimiento comparable.
 **Colisiones propias 2.5D**: lo más rápido posible para la v1, pero cierra la puerta a
-vehículos, proyectiles y destrucción; preferimos pagar el WASM (~1 MB) una sola vez.
+vehículos, proyectiles y destrucción; preferimos pagar el WASM (~1,2 MB comprimido) una
+sola vez.
 
 Decisión complementaria: los **colisionadores solo existen cerca del jugador** (radio de 1
 chunk). La física no escala con el tamaño del mundo, escala con el radio activo.
@@ -159,12 +160,14 @@ Plan: **Node + Colyseus (MIT) + PostgreSQL/PostGIS**.
 5. **Chunks binarios sin compresión propia.** El formato (`src/shared/chunk-codec.js`)
    usa centímetros enteros relativos al chunk y *varints*, y deja la compresión general al
    servidor HTTP (gzip/brotli). Lo que queda de peso es sobre todo la tabla de cadenas.
-6. **Rapier es el mayor coste de descarga.** La build `-compat` incorpora el WASM en
-   base64: 4,3 MB de bundle, 1,65 MB comprimido, frente a 545 kB (139 kB comprimidos) del
-   resto del juego. Está aislado en su propio chunk mediante importación dinámica, así que
-   no bloquea la primera pintura, pero obliga a una inicialización asíncrona antes de
-   jugar. Si llega a molestar, la salida es `@dimforge/rapier3d` (WASM real) con
-   `vite-plugin-wasm`, a cambio de una dependencia de build más.
+6. **Rapier es el mayor coste de descarga.** Usamos la build para *bundlers*
+   (`@dimforge/rapier3d`) con `vite-plugin-wasm`: 293 kB de JS (52 kB comprimidos) más un
+   `.wasm` de 3,1 MB (1,18 MB comprimido), frente a los 4,3 MB (1,65 MB comprimidos) de la
+   build `-compat`, que lo lleva en base64 dentro del JS. Además el navegador compila el
+   WASM mientras lo descarga, en vez de decodificar y compilar una cadena de 4 MB, y lo
+   puede cachear aparte del código del juego. Va en su propio chunk por importación
+   dinámica, así que no bloquea la primera pintura. La build `-compat` sigue como
+   dependencia de desarrollo para ejecutar la física en Node, que no carga la otra.
 7. **WebGL2.** Sin fallback a WebGL1 (irrelevante a estas alturas) y sin WebGPU todavía;
    Three.js permitirá migrar el renderer sin reescribir la escena.
 8. **Sin LOD real de edificios.** Hoy el LOD es binario (se dibuja o no, por radio). Con
