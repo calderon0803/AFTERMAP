@@ -14,7 +14,6 @@ import * as THREE from 'three';
 import {
   LOOT,
   NEEDS,
-  RENDER,
   SAVE,
   SHELTER,
   STREAMING,
@@ -84,7 +83,8 @@ export const createGame = async ({ canvas, hud }) => {
   const physics = createPhysicsWorld();
 
   hud.setBoot('Preparando el renderizador…', 0.4);
-  const { renderer, scene, followSun, resize } = createRenderer(canvas, manifest.chunkSize);
+  const { renderer, scene, followSun, resize, gpu } = createRenderer(canvas, manifest.chunkSize);
+  hud.setGpu(gpu);
   const camera = createIsoCamera(window.innerWidth / window.innerHeight);
   const projector = createProjector(manifest.origin.lat, manifest.origin.lon);
 
@@ -375,7 +375,7 @@ export const createGame = async ({ canvas, hud }) => {
     const visual = player.position();
     camera.setTarget(visual);
     camera.update(dt);
-    if (RENDER.SHADOWS) followSun(visual);
+    followSun(visual);
 
     const simulation = player.simulationPosition();
     chunkManager.update(simulation.x, simulation.z);
@@ -479,7 +479,7 @@ export const createGame = async ({ canvas, hud }) => {
 
   return {
     /** Handles for the console while developing; nothing in the game uses them. */
-    debug: { scene, renderer, camera, physics, player, chunkManager, horde, inventory, needs, shelter, looting, manifest },
+    debug: { gpu, scene, renderer, camera, physics, player, chunkManager, horde, inventory, needs, shelter, looting, manifest },
 
     /** Writes the current progress to the browser now. */
     save: saveNow,
@@ -499,6 +499,9 @@ export const createGame = async ({ canvas, hud }) => {
           ? `Partida recuperada: ${looting.searchedCount()} ${looting.searchedCount() === 1 ? 'edificio registrado' : 'edificios registrados'}`
           : `${manifest.name}. Registra edificios, evita a los infectados.`,
       );
+      if (gpu.software) {
+        say('Sin aceleración por hardware: calidad reducida. Actívala en el navegador para jugar fluido', 'bad');
+      }
     },
     dispose: () => {
       saveNow();

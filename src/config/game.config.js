@@ -183,6 +183,16 @@ export const RENDER = {
   SHADOW_EXTENT: 115,
   FOG_NEAR_FACTOR: 0.5,
   FOG_FAR_FACTOR: 1.0,
+  /**
+   * Quality when the browser renders WebGL on the CPU (hardware acceleration
+   * off: SwiftShader, WARP, llvmpipe). Every pixel then costs CPU time, so the
+   * game drops what multiplies pixels: resolution, MSAA and the shadow pass.
+   */
+  SOFTWARE: {
+    PIXEL_RATIO: 0.75,
+    ANTIALIAS: false,
+    SHADOWS: false,
+  },
 };
 
 /** Where the pipeline output is served from. */

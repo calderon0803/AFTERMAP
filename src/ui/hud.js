@@ -58,6 +58,7 @@ export const createHud = () => {
     chunks: byId('stat-chunks'),
     triangles: byId('stat-triangles'),
     draws: byId('stat-draws'),
+    gpu: byId('stat-gpu'),
     zombies: byId('stat-zombies'),
     kills: byId('stat-kills'),
     looted: byId('stat-looted'),
@@ -129,6 +130,20 @@ export const createHud = () => {
     setWorld: (manifest) => {
       nodes.worldName.textContent = `${manifest.name} · ${manifest.stats.buildings.toLocaleString('es-ES')} edificios · ${manifest.chunks.length} chunks`;
       nodes.attribution.textContent = manifest.attribution ?? '';
+    },
+
+    /**
+     * Which GPU draws the game. Without hardware acceleration the browser
+     * renders on the CPU, and that has to be visible: it explains a low frame
+     * rate no setting inside the game can fix.
+     * @param {{ name: string, software: boolean }} gpu
+     */
+    setGpu: (gpu) => {
+      nodes.gpu.textContent = gpu.software ? 'sin aceleración' : gpu.name;
+      nodes.gpu.title = gpu.software
+        ? `${gpu.name}: el navegador dibuja con el procesador. Activa la aceleración por hardware en su configuración.`
+        : gpu.name;
+      nodes.gpu.classList.toggle('stat-gpu--software', gpu.software);
     },
 
     /**

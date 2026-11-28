@@ -33,6 +33,13 @@ Controles: en el propio HUD, abajo. Resumen: `WASD` moverse, `Shift` correr,
 `Q`/`E` girar la cámara, rueda zoom,
 **clic derecho** inspeccionar un edificio, `F3` sombras.
 
+**Necesita aceleración por hardware en el navegador.** Sin ella, WebGL se dibuja con el
+procesador (SwiftShader, WARP) y el juego cae por debajo de 30 fps hasta en una RTX 3070
+que con aceleración pasa de 120. El juego lo detecta al arrancar (`detectGpu` en
+`src/engine/renderer.js`): la fila **GPU** del HUD dice «sin aceleración» en rojo, avisa
+en el registro y aplica `RENDER.SOFTWARE` (resolución 0,75, sin MSAA ni sombras). Si
+alguien dice que va lento, mira esa fila antes que el código.
+
 ## 3. Decisiones ya tomadas (no las revisites sin motivo)
 
 Están razonadas en [docs/01-decision-tecnologica.md](docs/01-decision-tecnologica.md),

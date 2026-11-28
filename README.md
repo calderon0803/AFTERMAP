@@ -3,7 +3,8 @@
 Videojuego 3D de supervivencia en el navegador sobre cartografía real. Ciudad reconstruida
 a partir de datos geográficos, cámara isométrica, infectados y saqueo de edificios.
 
-**Sin instalación de cliente**: se ejecuta en el navegador.
+**Sin instalación de cliente**: se ejecuta en el navegador, que necesita la **aceleración
+por hardware activada** (sin ella va por debajo de 30 fps; el HUD lo indica en la fila GPU).
 
 > ¿Retomas el proyecto sin contexto? Empieza por **[HANDOFF.md](HANDOFF.md)**: qué hay,
 > por qué está así, las trampas que ya costaron caras y qué viene después.
