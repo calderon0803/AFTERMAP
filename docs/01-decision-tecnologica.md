@@ -151,7 +151,8 @@ Plan: **Node + Colyseus (MIT) + PostgreSQL/PostGIS**.
    rebasing del origen.
 2. **Terreno plano (y = 0).** No hay modelo digital de elevaciones todavía; es el siguiente
    paso natural del pipeline (GDAL más mallas de terreno por chunk).
-3. **Multipolígonos simplificados.** Las relaciones OSM se reducen a sus anillos exteriores.
+3. **Multipolígonos.** Los edificios conservan sus patios (anillos interiores); las áreas
+   (agua, parques) se quedan con el anillo exterior.
 4. **Alturas estimadas.** Donde OSM no da `height` ni `building:levels` se aplica una altura
    por tipología: el skyline es plausible, no exacto.
 5. **Chunks en JSON.** Cómodo de depurar, no óptimo en tamaño. El salto natural es binario

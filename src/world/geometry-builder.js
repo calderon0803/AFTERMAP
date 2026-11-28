@@ -312,19 +312,21 @@ const buildCollision = (buildings) => {
   for (const building of buildings) {
     const baseY = building.minH ?? 0;
     const topY = Math.max(building.h, baseY + 2);
-    const ring = building.ring;
-    const count = ring.length / 2;
+    // Courtyard walls too: the outline alone would leave them walk-through.
+    for (const ring of [building.ring, ...(building.holes ?? [])]) {
+      const count = ring.length / 2;
 
-    for (let i = 0; i < count; i += 1) {
-      const j = (i + 1) % count;
-      const ax = ring[i * 2];
-      const az = ring[i * 2 + 1];
-      const bx = ring[j * 2];
-      const bz = ring[j * 2 + 1];
-      const base = vertices.length / 3;
+      for (let i = 0; i < count; i += 1) {
+        const j = (i + 1) % count;
+        const ax = ring[i * 2];
+        const az = ring[i * 2 + 1];
+        const bx = ring[j * 2];
+        const bz = ring[j * 2 + 1];
+        const base = vertices.length / 3;
 
-      vertices.push(ax, baseY, az, bx, baseY, bz, bx, topY, bz, ax, topY, az);
-      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        vertices.push(ax, baseY, az, bx, baseY, bz, bx, topY, bz, ax, topY, az);
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
     }
   }
 
