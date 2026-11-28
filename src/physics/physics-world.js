@@ -35,7 +35,7 @@ export const createPhysicsWorld = () => {
   const groundBody = world.createRigidBody(
     RAPIER.RigidBodyDesc.fixed().setTranslation(0, -GROUND_THICKNESS, 0),
   );
-  world.createCollider(
+  const groundCollider = world.createCollider(
     RAPIER.ColliderDesc.cuboid(GROUND_HALF_SIZE, GROUND_THICKNESS, GROUND_HALF_SIZE),
     groundBody,
   );
@@ -68,6 +68,14 @@ export const createPhysicsWorld = () => {
     },
 
     step: () => world.step(),
+
+    /**
+     * Whether a collider is terrain (walked on, found by ray) rather than an
+     * obstacle (collided with). The character controller ignores terrain.
+     * @param {{ handle: number }} collider
+     * @returns {boolean}
+     */
+    isTerrain: (collider) => collider.handle === groundCollider.handle,
 
     colliderCount: () => world.colliders.len(),
 

@@ -74,20 +74,21 @@ Lectura recomendada en este orden: `docs/02-arquitectura.md` →
 
 Están documentadas donde corresponde, pero conviene conocerlas antes de tocar nada:
 
-1. **Controlador de personaje de Rapier.** Informa de `grounded` y aun así deja pasar
-   todo el movimiento descendente; la cápsula se hunde tick a tick. Además su *nudge*
-   por defecto (1e-4 por normal de contacto) se acumula sobre suelo horizontal y hace
-   que el personaje ascienda ~6 mm/s hasta despegar. Y `snapToGround` con 0,4 m lanzaba
-   al personaje medio metro bajo tierra cuando el rayo partía de dentro del suelo.
-   Y peor: **cualquier petición de movimiento descendente** sobre suelo plano (gravedad,
-   un "empuje" hacia el suelo, su propio `snapToGround`) mete la cápsula en el suelo y el
-   controlador bloquea casi todo el avance horizontal: el personaje iba a una décima de
-   su velocidad, a tirones, y podía quedarse clavado.
-   Solución en `src/physics/character.js`: `setNormalNudgeFactor(0)`, sin `snapToGround`,
-   y mientras está en el suelo **el controlador solo recibe movimiento horizontal**; la
-   altura la decide un **anclaje por rayo**, que reposa la cápsula un `CONTROLLER_OFFSET`
-   por encima del suelo (no pegada a él) y la hace seguir escalones hacia abajo. No quites
-   el anclaje ni vuelvas a pedir movimiento vertical estando en el suelo.
+1. **Controlador de personaje de Rapier: no le dejes ver el suelo.** En contacto con una
+   superficie a exactamente su distancia de margen (`CONTROLLER_OFFSET`), el controlador
+   informa de un choque con tiempo de impacto 0 y **deja de deslizar**. Con el suelo eso
+   pasaba siempre: según la dirección, el personaje iba a una décima de su velocidad, a
+   tirones, o se quedaba clavado para siempre. Antes se probó de todo (gravedad, empuje
+   hacia el suelo, `snapToGround`, reposar la cápsula al margen) y cada intento fallaba en
+   otras direcciones; además el *nudge* sobre el suelo hacía despegar al personaje y
+   `snapToGround` lo hundía medio metro.
+   Solución en `src/physics/character.js`: el controlador **filtra el terreno**
+   (`physics.isTerrain`) y solo choca con muros; el suelo lo resuelve un **anclaje por
+   rayo** (apoyo, aterrizaje, bajar escalones). Contra muros el *nudge* por defecto
+   (1e-4) **es necesario**: sin él, rozar una fachada frenaba al personaje a la mitad.
+   Si añades terreno nuevo (el relieve), regístralo en `isTerrain`.
+   Para probar cambios aquí, simula en Node con el mundo real (`createPhysicsWorld` +
+   `createCharacter`) y barre **todas** las direcciones: los fallos dependen del ángulo.
 2. **Cámara de sombras.** Three solo reconstruye el frustum de sombras si llamas a
    `shadow.camera.updateProjectionMatrix()` después de cambiar `left/right/top/bottom`.
    Sin eso las sombras existen pero cubren 10 m.
