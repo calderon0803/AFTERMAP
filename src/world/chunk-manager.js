@@ -28,6 +28,8 @@ const OCCLUSION_LAMBDA = 11;
 export const createChunkManager = ({ scene, physics, manifest }) => {
   const { chunkSize } = manifest;
   const basePath = `${import.meta.env.BASE_URL}${WORLD_PATH}`;
+  /** Worlds built before the binary format have no `format` and are JSON. */
+  const chunkFormat = manifest.format === 'bin' ? 'bin' : 'json';
   const materials = createWorldMaterials();
 
   /** Chunks the pipeline actually produced. */
@@ -155,7 +157,9 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
 
     const worker = workers[nextWorker];
     nextWorker = (nextWorker + 1) % workers.length;
-    worker.postMessage({ requestId, chunk: chunkData, chunkSize });
+    // A binary chunk is handed over, not copied; the worker decodes it.
+    const transfer = chunkData instanceof ArrayBuffer ? [chunkData] : [];
+    worker.postMessage({ requestId, chunk: chunkData, chunkSize }, transfer);
   };
 
   /**
@@ -164,9 +168,10 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
   const fetchChunk = async (key) => {
     activeFetches += 1;
     try {
-      const response = await fetch(`${basePath}/chunks/${key}.json`);
+      const response = await fetch(`${basePath}/chunks/${key}.${chunkFormat}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
+      // Binary chunks are parsed in the worker; JSON (debug worlds) still here.
+      const data = chunkFormat === 'bin' ? await response.arrayBuffer() : await response.json();
 
       const record = chunks.get(key);
       if (!record || record.state === 'disposed') return;

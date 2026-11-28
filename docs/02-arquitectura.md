@@ -12,7 +12,7 @@
 ┌─────────────────────────────▼───────────────────────────────┐
 │ NAVEGADOR                                                   │
 │                                                             │
-│  ┌────────────────┐   chunk JSON   ┌──────────────────────┐ │
+│  ┌────────────────┐  chunk binario ┌──────────────────────┐ │
 │  │ chunk-manager  │ ─────────────► │ chunk-worker (xN)    │ │
 │  │ (qué existe    │ ◄───────────── │ geometry-builder     │ │
 │  │  ahora mismo)  │  typed arrays  │ (extrusión, cintas)  │ │

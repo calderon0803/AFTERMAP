@@ -9,12 +9,17 @@
  *   node tools/build-world.js --source demo
  *   node tools/build-world.js --source overpass
  *   node tools/build-world.js --source file --input data/raw/santander.json
+ *
+ * Chunks are written in the binary format (src/shared/chunk-codec.js). Pass
+ * `--format json` for human-readable chunks while debugging the pipeline; the
+ * game reads either, as the manifest says.
  */
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { CHUNK_FORMAT_VERSION, encodeChunk } from '../src/shared/chunk-codec.js';
 import { createProjector } from '../src/shared/projection.js';
 import { chunkFeatures } from './lib/chunker.js';
 import { osmToFeatures } from './lib/osm-to-features.js';
@@ -126,6 +131,8 @@ const loadFeatures = async (source, config, projector, inputPath) => {
 const main = async () => {
   const args = parseArgs(process.argv.slice(2));
   const source = String(args.source ?? 'demo');
+  const format = String(args.format ?? 'bin');
+  if (format !== 'bin' && format !== 'json') throw new Error(`Formato desconocido: ${format}. Usa bin | json.`);
   const configPath = resolve(PROJECT_ROOT, String(args.config ?? 'config/world.config.json'));
 
   const config = JSON.parse(await readFile(configPath, 'utf8'));
@@ -150,9 +157,15 @@ const main = async () => {
   const index = [];
 
   for (const chunk of chunks.values()) {
-    const payload = JSON.stringify(chunk);
-    bytes += payload.length;
-    await writeFile(join(chunksDir, `${chunk.key}.json`), payload, 'utf8');
+    if (format === 'bin') {
+      const payload = new Uint8Array(encodeChunk(chunk, config.chunkSize));
+      bytes += payload.byteLength;
+      await writeFile(join(chunksDir, `${chunk.key}.bin`), payload);
+    } else {
+      const payload = JSON.stringify(chunk);
+      bytes += Buffer.byteLength(payload);
+      await writeFile(join(chunksDir, `${chunk.key}.json`), payload, 'utf8');
+    }
     index.push({
       key: chunk.key,
       cx: chunk.cx,
@@ -174,6 +187,9 @@ const main = async () => {
     generatedAt: new Date().toISOString(),
     origin: config.origin,
     chunkSize: config.chunkSize,
+    // How chunks/<key>.<format> are encoded; worlds without it are JSON.
+    format,
+    formatVersion: format === 'bin' ? CHUNK_FORMAT_VERSION : undefined,
     bounds,
     spawn: findSpawn(chunks),
     stats,
@@ -185,7 +201,7 @@ const main = async () => {
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
   console.log(
     `[aftermap] ${stats.buildings} edificios, ${stats.roads} viales, ${stats.areas} áreas ` +
-      `-> ${chunks.size} chunks de ${config.chunkSize} m (${(bytes / 1024 / 1024).toFixed(2)} MB) en ${seconds} s`,
+      `-> ${chunks.size} chunks de ${config.chunkSize} m en ${format} (${(bytes / 1024 / 1024).toFixed(2)} MB) en ${seconds} s`,
   );
   console.log(`[aftermap] spawn: ${manifest.spawn.x.toFixed(1)}, ${manifest.spawn.z.toFixed(1)}`);
   console.log(`[aftermap] salida: ${outputDir}`);
