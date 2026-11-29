@@ -31,6 +31,9 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
   onZoom: (direction: number) => void,
   onPick: (ndcX: number, ndcY: number) => void,
   onToggleDebug: () => void,
+  onToggleShadows: () => void,
+  /** @param open forces a state; undefined toggles */
+  onToggleHelp: (open?: boolean) => void,
   onSelectWeapon: (slot: number) => void,
   onCycleWeapon: (step: number) => void,
   onUseBandage: () => void,
@@ -67,6 +70,16 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
       event.preventDefault();
       handlers.onToggleDebug();
     }
+    if (event.code === 'F4') {
+      event.preventDefault();
+      handlers.onToggleShadows();
+    }
+    if (event.code === 'F1') {
+      // F1 is the browser's help otherwise.
+      event.preventDefault();
+      handlers.onToggleHelp();
+    }
+    if (event.code === 'Escape') handlers.onToggleHelp(false);
     if (MOVE_KEYS[event.code] || event.code === 'Space') event.preventDefault();
   };
 

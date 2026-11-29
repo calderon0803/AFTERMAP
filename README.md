@@ -4,7 +4,8 @@ Videojuego 3D de supervivencia en el navegador sobre cartografía real. Ciudad r
 a partir de datos geográficos, cámara isométrica, infectados y saqueo de edificios.
 
 **Sin instalación de cliente**: se ejecuta en el navegador, que necesita la **aceleración
-por hardware activada** (sin ella va por debajo de 30 fps; el HUD lo indica en la fila GPU).
+por hardware activada** (sin ella va por debajo de 30 fps; el juego lo avisa al arrancar y
+el panel `F3` lo indica en la fila GPU).
 
 El mundo es **Cantabria entera**, limitada a su frontera y con su **relieve** real, de la
 costa a los 2.581 m de los Picos de Europa: 109.177 edificios reales de OpenStreetMap en
@@ -29,6 +30,8 @@ generada. Si falta, la pantalla de carga lo dice.
 
 ### Controles
 
+`F1` muestra los controles dentro del juego (se abren solos la primera vez).
+
 | Tecla | Acción |
 |---|---|
 | `W A S D` / flechas | Moverse (relativo a la cámara) |
@@ -43,7 +46,9 @@ generada. Si falta, la pantalla de carga lo dice.
 | `Q` / `E` | Girar la cámara en pasos de 90° |
 | Rueda, `+` / `-` | Zoom |
 | Clic derecho | Inspeccionar un edificio (id, uso, altura, plantas, superficie) |
-| `F3` | Activar o desactivar sombras |
+| `F1` | Ver los controles (pausa el juego) |
+| `F3` | Datos técnicos: fps, chunks, GPU, posición |
+| `F4` | Activar o desactivar sombras |
 
 ## El juego
 

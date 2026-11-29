@@ -10,15 +10,27 @@
     <canvas id="viewport"></canvas>
 
     <div id="ui">
-      <header class="panel panel--identity">
-        <h1>AFTERMAP</h1>
-        <p id="world-name">—</p>
-        <p id="world-attribution" class="muted"></p>
-      </header>
+      <section class="panel panel--score" aria-label="Partida">
+        <div class="score"><span>Abatidos</span><b id="stat-kills">0</b></div>
+        <div class="score"><span>Registrados</span><b id="stat-looted">0</b></div>
+      </section>
 
       <div class="log" id="event-log"></div>
 
-      <section class="panel panel--stats" id="stats-panel">
+      <div class="top-right">
+        <div class="panel panel--minimap">
+          <canvas id="minimap" width="190" height="190"></canvas>
+          <p class="minimap__legend">
+            <i class="dot dot--you"></i>tú <i class="dot dot--zombie"></i>infectados
+            <i class="dot dot--home"></i>refugio
+          </p>
+        </div>
+        <p id="world-attribution" class="attribution"></p>
+      </div>
+
+      <section class="panel panel--debug" id="debug-panel" hidden>
+        <h2>Depuración <small>F3</small></h2>
+        <div><span>Mundo</span><b id="world-name">—</b></div>
         <div><span>FPS</span><b id="stat-fps">—</b></div>
         <div><span>Frame</span><b id="stat-frame">—</b></div>
         <div><span>Chunks</span><b id="stat-chunks">—</b></div>
@@ -26,8 +38,10 @@
         <div><span>Draw calls</span><b id="stat-draws">—</b></div>
         <div><span>GPU</span><b id="stat-gpu" class="stat-gpu">—</b></div>
         <div><span>Infectados</span><b id="stat-zombies">—</b></div>
-        <div><span>Abatidos</span><b id="stat-kills">—</b></div>
-        <div><span>Registrados</span><b id="stat-looted">—</b></div>
+        <div><span>Posición</span><b id="pos-world">—</b></div>
+        <div><span>Geo</span><b id="pos-geo">—</b></div>
+        <div><span>Velocidad</span><b id="pos-speed">—</b></div>
+        <div><span>Sombras</span><b>F4</b></div>
       </section>
 
       <section class="panel panel--feature" id="feature-panel" hidden>
@@ -41,49 +55,23 @@
         <div><span>Registro</span><b id="feature-loot">—</b></div>
       </section>
 
-      <div class="panel panel--minimap">
-        <canvas id="minimap" width="190" height="190"></canvas>
-      </div>
-
-      <div class="bottom-left">
-        <section class="panel panel--vitals">
-          <div class="vitals__row">
-            <span>Salud</span>
-            <b id="vital-health">100</b>
-          </div>
-          <div class="bar"><i id="vital-health-bar"></i></div>
-          <div class="vitals__needs">
-            <div>
-              <div class="vitals__row"><span>Hambre</span><b id="vital-hunger">100</b></div>
-              <div class="bar bar--thin"><i id="vital-hunger-bar"></i></div>
-            </div>
-            <div>
-              <div class="vitals__row"><span>Sed</span><b id="vital-thirst">100</b></div>
-              <div class="bar bar--thin"><i id="vital-thirst-bar"></i></div>
-            </div>
-          </div>
-          <div class="vitals__row vitals__shelter">
-            <span>Refugio</span>
-            <b id="vital-shelter">ninguno</b>
-          </div>
-          <div class="vitals__row">
-            <span id="weapon-name">Puños</span>
-            <b id="weapon-ammo">—</b>
-          </div>
-          <div class="vitals__slots" id="weapon-slots"></div>
-        </section>
-
-        <section class="panel panel--inventory">
-          <h2>Mochila</h2>
-          <div id="inventory-list" class="inventory"><span class="muted">Vacía</span></div>
-        </section>
-
-        <section class="panel panel--position">
-          <div><span>Mundo</span><b id="pos-world">—</b></div>
-          <div><span>Geo</span><b id="pos-geo">—</b></div>
-          <div><span>Velocidad</span><b id="pos-speed">—</b></div>
-        </section>
-      </div>
+      <section class="panel panel--vitals" aria-label="Estado">
+        <div class="vital vital--health">
+          <div class="vital__head"><span>Salud</span><b id="vital-health">100</b></div>
+          <div class="bar bar--health"><i id="vital-health-bar"></i></div>
+          <div class="vital__action" id="action-bandage"><kbd>H</kbd> vendarte <b id="count-bandage">0</b></div>
+        </div>
+        <div class="vital">
+          <div class="vital__head"><span>Hambre</span><b id="vital-hunger">100</b></div>
+          <div class="bar"><i id="vital-hunger-bar"></i></div>
+          <div class="vital__action" id="action-food"><kbd>C</kbd> comer <b id="count-food">0</b></div>
+        </div>
+        <div class="vital">
+          <div class="vital__head"><span>Sed</span><b id="vital-thirst">100</b></div>
+          <div class="bar"><i id="vital-thirst-bar"></i></div>
+          <div class="vital__action" id="action-water"><kbd>B</kbd> beber <b id="count-water">0</b></div>
+        </div>
+      </section>
 
       <div class="bottom-centre">
         <div class="prompt" id="prompt" hidden></div>
@@ -91,13 +79,53 @@
           <div class="loot__label"><span id="loot-label">—</span><b id="loot-remaining">—</b></div>
           <div class="bar bar--loot"><i id="loot-bar"></i></div>
         </div>
-        <footer class="panel panel--help">
-          <b>WASD</b> moverse · <b>Shift</b> correr · <b>Espacio</b> saltar ·
-          <b>F</b> registrar · <b>Clic izq.</b> atacar · <b>1-5/R</b> arma ·
-          <b>H</b> vendas · <b>C</b> comer · <b>B</b> beber · <b>G</b> refugio ·
-          <b>Q/E</b> cámara · <b>Rueda</b> zoom ·
-          <b>Clic der.</b> inspeccionar
-        </footer>
+        <div class="hotbar" id="weapon-slots" aria-label="Armas"></div>
+        <p class="hint"><kbd>F1</kbd> controles</p>
+      </div>
+
+      <section class="panel panel--pack" aria-label="Mochila y refugio">
+        <h2>Mochila</h2>
+        <div id="inventory-list" class="inventory"><span class="muted">Vacía</span></div>
+        <h2 class="pack__shelter">Refugio</h2>
+        <p id="vital-shelter" class="shelter">—</p>
+      </section>
+
+      <div class="overlay" id="help-overlay" hidden>
+        <section class="panel help" role="dialog" aria-labelledby="help-title">
+          <h2 id="help-title">Controles <small class="help__paused">· juego en pausa</small></h2>
+          <p class="help__goal">
+            Sobrevive en la Cantabria real: registra edificios para encontrar comida, agua, vendas y
+            armas, y evita a los infectados. El ruido los atrae.
+          </p>
+          <div class="help__groups">
+            <div>
+              <h3>Moverse</h3>
+              <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas · andar</p>
+              <p><kbd>Shift</kbd> correr</p>
+              <p><kbd>Espacio</kbd> saltar</p>
+            </div>
+            <div>
+              <h3>Luchar</h3>
+              <p><kbd>Clic izq.</kbd> atacar</p>
+              <p><kbd>1</kbd>–<kbd>5</kbd> elegir arma · <kbd>R</kbd> siguiente</p>
+              <p>Las armas de fuego gastan munición y hacen ruido</p>
+            </div>
+            <div>
+              <h3>Sobrevivir</h3>
+              <p><kbd>F</kbd> mantener junto a una fachada · registrar</p>
+              <p><kbd>H</kbd> vendarte · <kbd>C</kbd> comer · <kbd>B</kbd> beber</p>
+              <p><kbd>G</kbd> fortificar un edificio vacío como refugio</p>
+            </div>
+            <div>
+              <h3>Cámara</h3>
+              <p><kbd>Q</kbd><kbd>E</kbd> girar</p>
+              <p><kbd>Rueda</kbd> o <kbd>+</kbd><kbd>−</kbd> zoom</p>
+              <p><kbd>Clic der.</kbd> ver datos de un edificio</p>
+            </div>
+          </div>
+          <button type="button" id="help-close" class="button">Entendido</button>
+          <p class="help__foot"><kbd>F1</kbd> abre y cierra esta ayuda · <kbd>F3</kbd> datos técnicos</p>
+        </section>
       </div>
 
       <div class="dead" id="dead-overlay" hidden>

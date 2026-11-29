@@ -1,6 +1,12 @@
 /**
  * HUD (layer 5).
  *
+ * Laid out for a player, not a developer: vitals bottom left, each with the
+ * key that fixes it and how many of that item are left; weapons as a hotbar
+ * with their number keys; backpack and shelter bottom right; map top right.
+ * Context prompts and the controls sheet (F1) show keys as keycaps. The
+ * technical readout (fps, chunks, position) stays hidden until F3.
+ *
  * Plain DOM nodes written once per frame. Deliberately not a framework: the UI
  * must never compete with the render loop. The panels that cost something to
  * rebuild (inventory, weapon slots) are only touched when their version changes,
@@ -8,7 +14,7 @@
  * each DOM write makes the browser recompute style and layout for the frame.
  */
 
-import { NEEDS, SURVIVAL } from '../config/game.config.ts';
+import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
 import { displayNameOf, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 
@@ -45,7 +51,8 @@ export type HudData = {
   ammo: number;
   items: { id: string; count: number }[];
   inventoryVersion: number;
-  prompt: { text: string; blocked: boolean } | null;
+  /** What the player can do right here; `key` is drawn as a keycap. */
+  prompt: { key: string | null; text: string; blocked: boolean } | null;
   loot: { label: string; progress: number; remaining: number } | null;
 };
 
@@ -53,6 +60,18 @@ const LOG_LINES = 4;
 const LOG_SECONDS = 5;
 /** The performance readout changes every frame; refreshing it faster is unreadable anyway. */
 const STATS_INTERVAL = 0.25;
+
+/** Items used with a key, shown beside the need they fix rather than in the backpack. */
+const QUICK_ITEMS = new Set(['bandage', 'food', 'water']);
+/** Below this a need (or health) is low enough to point at the key that fixes it. */
+const URGENT_RATIO = 0.35;
+
+/** A keycap element. */
+const keycap = (label: string): HTMLElement => {
+  const kbd = document.createElement('kbd');
+  kbd.textContent = label;
+  return kbd;
+};
 
 /** Last value written per node */
 const written = new WeakMap<HTMLElement, Record<string, string | boolean>>();
@@ -85,6 +104,15 @@ const byId = (id: string): HTMLElement => {
 export const createHud = () => {
   const nodes = {
     worldName: byId('world-name'),
+    debugPanel: byId('debug-panel'),
+    help: byId('help-overlay'),
+    helpClose: byId('help-close'),
+    countBandage: byId('count-bandage'),
+    countFood: byId('count-food'),
+    countWater: byId('count-water'),
+    actionBandage: byId('action-bandage'),
+    actionFood: byId('action-food'),
+    actionWater: byId('action-water'),
     attribution: byId('world-attribution'),
     fps: byId('stat-fps'),
     frame: byId('stat-frame'),
@@ -105,8 +133,6 @@ export const createHud = () => {
     thirst: byId('vital-thirst'),
     thirstBar: byId('vital-thirst-bar'),
     shelter: byId('vital-shelter'),
-    weaponName: byId('weapon-name'),
-    weaponAmmo: byId('weapon-ammo'),
     weaponSlots: byId('weapon-slots'),
     inventory: byId('inventory-list'),
     prompt: byId('prompt'),
@@ -134,11 +160,16 @@ export const createHud = () => {
   nodes.featureClose.addEventListener('click', () => {
     nodes.featurePanel.hidden = true;
   });
+  nodes.helpClose.addEventListener('click', () => {
+    nodes.help.hidden = true;
+  });
 
   let log: { text: string, tone: string, until: number }[] = [];
   let logDirty = false;
   let inventoryVersion = -1;
   let lastStatsAt = -Infinity;
+  let hotbarKey = '';
+  let promptKey = '';
 
   const renderLog = (now: number): void => {
     const kept = log.filter((entry) => entry.until > now).slice(-LOG_LINES);
@@ -157,7 +188,7 @@ export const createHud = () => {
 
   return {
     setWorld: (manifest: WorldManifest): void => {
-      nodes.worldName.textContent = `${manifest.name} · ${manifest.stats.buildings.toLocaleString('es-ES')} edificios · ${manifest.stats.chunks.toLocaleString('es-ES')} chunks`;
+      nodes.worldName.textContent = `${manifest.name} · ${manifest.stats.buildings.toLocaleString('es-ES')} edificios`;
       nodes.attribution.textContent = manifest.attribution ?? '';
     },
 
@@ -183,21 +214,38 @@ export const createHud = () => {
       logDirty = true;
     },
 
+    /** Shows or hides the technical readout (F3). */
+    toggleDebug: (): void => {
+      nodes.debugPanel.hidden = !nodes.debugPanel.hidden;
+      lastStatsAt = -Infinity;
+    },
+
+    /**
+     * Opens or closes the controls sheet (F1).
+     * @param [open] forces a state instead of toggling
+     */
+    toggleHelp: (open?: boolean): void => {
+      nodes.help.hidden = open === undefined ? !nodes.help.hidden : !open;
+    },
+
+    isHelpOpen: (): boolean => !nodes.help.hidden,
+
     update: (data: HudData): void => {
-      if (data.now - lastStatsAt >= STATS_INTERVAL) {
+      // The technical readout costs DOM writes: none while it is hidden.
+      if (!nodes.debugPanel.hidden && data.now - lastStatsAt >= STATS_INTERVAL) {
         lastStatsAt = data.now;
         setText(nodes.fps, data.fps.toFixed(0));
         setText(nodes.frame, `${data.frameMs.toFixed(1)} ms`);
         setText(nodes.chunks, `${data.chunksReady} (+${data.chunksLoading})`);
         setText(nodes.triangles, data.triangles.toLocaleString('es-ES'));
         setText(nodes.draws, String(data.drawCalls));
+        setText(nodes.zombies, String(data.zombiesAlive));
+        setText(nodes.world, `${data.x.toFixed(1)}, ${data.z.toFixed(1)} m`);
+        setText(nodes.geo, formatLatLon(data.lat, data.lon));
+        setText(nodes.speed, `${data.speed.toFixed(1)} m/s${data.grounded ? '' : ' · en el aire'}`);
       }
-      setText(nodes.zombies, String(data.zombiesAlive));
       setText(nodes.kills, String(data.kills));
       setText(nodes.looted, String(data.looted));
-      setText(nodes.world, `${data.x.toFixed(1)}, ${data.z.toFixed(1)} m`);
-      setText(nodes.geo, formatLatLon(data.lat, data.lon));
-      setText(nodes.speed, `${data.speed.toFixed(1)} m/s${data.grounded ? '' : ' · en el aire'}`);
 
       const healthRatio = data.health / SURVIVAL.MAX_HEALTH;
       setText(nodes.health, String(Math.ceil(data.health)));
@@ -231,37 +279,58 @@ export const createHud = () => {
         nodes.shelter,
         data.shelter
           ? // Distance first: a long building name must not push it out of view.
-            `${data.shelter.distance < 10 ? 'aquí' : `${Math.round(data.shelter.distance)} m`} · ${data.shelter.label}`
-          : 'ninguno',
+            `${data.shelter.distance < 10 ? 'Estás en él' : `A ${Math.round(data.shelter.distance)} m`} · ${data.shelter.label}`
+          : `Ninguno. Vacía un edificio y pulsa G junto a él (${SHELTER.SCRAP_COST} chatarra).`,
       );
 
-      const weapon = WEAPONS[data.weaponId];
-      setText(nodes.weaponName, weapon.name);
-      setText(
-        nodes.weaponAmmo,
-        weapon.ammo ? `${data.ammo} ${displayNameOf(weapon.ammo).toLowerCase()}` : 'cuerpo a cuerpo',
-      );
+      // Each need next to the key that fixes it, with what is left of the item.
+      const countOf = (id: string): number => data.items.find((entry) => entry.id === id)?.count ?? 0;
+      const quick: [HTMLElement, HTMLElement, number, number][] = [
+        [nodes.actionBandage, nodes.countBandage, countOf('bandage'), healthRatio],
+        [nodes.actionFood, nodes.countFood, countOf('food'), data.hunger / NEEDS.MAX],
+        [nodes.actionWater, nodes.countWater, countOf('water'), data.thirst / NEEDS.MAX],
+      ];
+      for (const [row, count, have, ratio] of quick) {
+        setText(count, `×${have}`);
+        write(
+          row,
+          'className',
+          `vital__action${have === 0 ? ' is-empty' : ratio < URGENT_RATIO ? ' is-urgent' : ''}`,
+        );
+      }
 
-      if (data.inventoryVersion !== inventoryVersion) {
-        inventoryVersion = data.inventoryVersion;
-
+      // Hotbar: rebuilt only when what it shows changes.
+      const nextHotbar = `${data.weapons.join(',')}|${data.weaponId}|${data.ammo}`;
+      if (nextHotbar !== hotbarKey) {
+        hotbarKey = nextHotbar;
         nodes.weaponSlots.replaceChildren(
           ...data.weapons.map((id: string, index: number) => {
-            const slot = document.createElement('span');
+            const weapon = WEAPONS[id];
+            const slot = document.createElement('div');
             slot.className = `slot${id === data.weaponId ? ' slot--active' : ''}`;
-            slot.textContent = `${index + 1} ${WEAPONS[id].name}`;
+            const name = document.createElement('span');
+            name.className = 'slot__name';
+            name.textContent = weapon.name;
+            const detail = document.createElement('span');
+            detail.className = `slot__detail${weapon.ammo && data.ammo < (weapon.perShot ?? 1) ? ' slot__detail--empty' : ''}`;
+            detail.textContent = weapon.ammo ? `${data.ammo} balas` : 'cuerpo a cuerpo';
+            slot.append(keycap(String(index + 1)), name, detail);
             return slot;
           }),
         );
+      }
 
-        if (data.items.length === 0) {
+      if (data.inventoryVersion !== inventoryVersion) {
+        inventoryVersion = data.inventoryVersion;
+        const rest = data.items.filter((entry) => !QUICK_ITEMS.has(entry.id));
+        if (rest.length === 0) {
           const empty = document.createElement('span');
           empty.className = 'muted';
-          empty.textContent = 'Vacía';
+          empty.textContent = 'Nada más. Registra edificios para encontrar cosas.';
           nodes.inventory.replaceChildren(empty);
         } else {
           const children = [];
-          for (const entry of data.items) {
+          for (const entry of rest) {
             const name = document.createElement('span');
             name.textContent = displayNameOf(entry.id);
             const count = document.createElement('b');
@@ -270,15 +339,17 @@ export const createHud = () => {
           }
           nodes.inventory.replaceChildren(...children);
         }
-      } else if (data.weaponChanged) {
-        for (const [index, slot] of [...nodes.weaponSlots.children].entries()) {
-          slot.className = `slot${data.weapons[index] === data.weaponId ? ' slot--active' : ''}`;
-        }
       }
 
       if (data.prompt) {
         write(nodes.prompt, 'hidden', false);
-        setText(nodes.prompt, data.prompt.text);
+        const nextPrompt = `${data.prompt.key ?? ''}|${data.prompt.text}`;
+        if (nextPrompt !== promptKey) {
+          promptKey = nextPrompt;
+          const text = document.createElement('span');
+          text.textContent = data.prompt.text;
+          nodes.prompt.replaceChildren(...(data.prompt.key ? [keycap(data.prompt.key), text] : [text]));
+        }
         write(nodes.prompt, 'className', `prompt${data.prompt.blocked ? ' prompt--blocked' : ''}`);
       } else {
         write(nodes.prompt, 'hidden', true);
