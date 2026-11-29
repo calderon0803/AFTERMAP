@@ -6,8 +6,9 @@ a partir de datos geográficos, cámara isométrica, infectados y saqueo de edif
 **Sin instalación de cliente**: se ejecuta en el navegador, que necesita la **aceleración
 por hardware activada** (sin ella va por debajo de 30 fps; el HUD lo indica en la fila GPU).
 
-El mundo es **Cantabria entera**, limitada a su frontera: 109.177 edificios reales de
-OpenStreetMap en 82.763 chunks que se cargan según te mueves.
+El mundo es **Cantabria entera**, limitada a su frontera y con su **relieve** real, de la
+costa a los 2.581 m de los Picos de Europa: 109.177 edificios reales de OpenStreetMap en
+82.763 chunks que se cargan según te mueves.
 
 > ¿Retomas el proyecto sin contexto? Empieza por **[HANDOFF.md](HANDOFF.md)**: qué hay,
 > por qué está así, las trampas que ya costaron caras y qué viene después.

@@ -20,6 +20,8 @@ import type { Weapon } from './items.ts';
 type Zombie = {
   alive: boolean;
   x: number;
+  /** Ground height under the zombie, refreshed as it moves. */
+  y: number;
   z: number;
   facing: number;
   health: number;
@@ -66,6 +68,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
     pool.push({
       alive: false,
       x: 0,
+      y: 0,
       z: 0,
       facing: 0,
       health: 0,
@@ -97,18 +100,31 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
    * Is the straight line from a zombie's eyes to the player free of walls?
    * Only colliders near the player exist, which is exactly the range that matters.
    */
-  const canSee = (zombie: Zombie, target: THREE.Vector3, distance: number): boolean => {
+  const canSee = (zombie: Zombie, target: THREE.Vector3): boolean => {
+    // Eyes to the player's centre, in 3D: a hill between them hides the
+    // player, a slope under them does not.
+    const eyeY = groundOf(zombie) + EYE_HEIGHT;
     const dx = target.x - zombie.x;
+    const dy = target.y - eyeY;
     const dz = target.z - zombie.z;
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 0.5) return true;
     // Rays are cast in physics space, which follows the player (floating origin).
     const eye = physics.toLocal(zombie.x, zombie.z);
     ray.origin.x = eye.x;
-    ray.origin.y = EYE_HEIGHT;
+    ray.origin.y = eyeY;
     ray.origin.z = eye.z;
-    ray.dir.x = dx / distance;
-    ray.dir.y = 0;
-    ray.dir.z = dz / distance;
-    return physics.world.castRay(ray, distance - 0.4, true) === null;
+    ray.dir.x = dx / length;
+    ray.dir.y = dy / length;
+    ray.dir.z = dz / length;
+    return physics.world.castRay(ray, length - 0.4, true) === null;
+  };
+
+  /** Ground under a zombie; where it is not loaded, the last height known. */
+  const groundOf = (zombie: Zombie): number => {
+    const ground = chunkManager.heightAt(zombie.x, zombie.z);
+    if (ground !== null) zombie.y = ground;
+    return zombie.y;
   };
 
   /**
@@ -149,6 +165,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
       slot.alive = true;
       slot.x = x;
       slot.z = z;
+      slot.y = chunkManager.heightAt(x, z) ?? 0;
       slot.facing = angle + Math.PI;
       slot.health = ZOMBIES.HEALTH;
       slot.aggroUntil = 0;
@@ -195,7 +212,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
 
         if (clock >= zombie.nextThink) {
           zombie.nextThink = clock + ZOMBIES.THINK_INTERVAL;
-          if (distance < ZOMBIES.SIGHT_RANGE && canSee(zombie, playerPosition, distance)) {
+          if (distance < ZOMBIES.SIGHT_RANGE && canSee(zombie, playerPosition)) {
             zombie.aggroUntil = clock + ZOMBIES.AGGRO_MEMORY;
           }
         }
@@ -245,7 +262,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
 
       for (const zombie of pool) {
         if (!zombie.alive) continue;
-        dummy.position.set(zombie.x, Math.sin(zombie.bob) * 0.045, zombie.z);
+        dummy.position.set(zombie.x, groundOf(zombie) + Math.sin(zombie.bob) * 0.045, zombie.z);
         dummy.rotation.set(0, zombie.facing, Math.sin(zombie.bob * 0.5) * 0.05);
         dummy.scale.setScalar(zombie.scale);
         dummy.updateMatrix();

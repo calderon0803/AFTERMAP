@@ -42,6 +42,16 @@ export type ChunkArea = {
   ring: FlatRing;
 };
 
+/**
+ * Ground heights of a chunk: samples x samples points, row-major (z, then x),
+ * from the chunk's corner to the opposite one inclusive, so neighbouring
+ * chunks share their edge samples. Meters above sea level.
+ */
+export type ChunkTerrain = {
+  samples: number;
+  heights: ArrayLike<number>;
+};
+
 /** One chunk as the pipeline writes it and the worker decodes it. */
 export type ChunkData = {
   key: string;
@@ -50,6 +60,8 @@ export type ChunkData = {
   buildings: ChunkBuilding[];
   roads: ChunkRoad[];
   areas: ChunkArea[];
+  /** Absent in worlds without relief: flat ground at y = 0. */
+  terrain?: ChunkTerrain;
 };
 
 export type WorldBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -81,6 +93,8 @@ export type WorldManifest = {
   regions: string[];
   bounds: WorldBounds;
   boundary: WorldBoundary | null;
+  /** Relief: height samples per chunk side; null for flat worlds. */
+  terrain: { samples: number; source: string } | null;
   spawn: { x: number; z: number };
   stats: WorldStats;
 };
@@ -130,4 +144,8 @@ export type BuiltChunk = {
   /** Footprint boxes [minX, minZ, maxX, maxZ] per building. */
   minimap: Float32Array;
   meta: BuildingMeta[];
+  /** Relief, for heightAt() on the main thread; absent in flat worlds. */
+  terrain?: { samples: number; heights: Float32Array };
+  /** Ground trimesh relative to collision.corner; absent in flat worlds (the slab is the ground). */
+  terrainCollision?: { vertices: Float32Array; indices: Uint32Array };
 };

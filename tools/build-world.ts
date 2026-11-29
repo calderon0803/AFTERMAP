@@ -34,6 +34,7 @@ import { CHUNK_FORMAT_VERSION, encodeChunk } from '../src/shared/chunk-codec.ts'
 import { createProjector } from '../src/shared/projection.ts';
 import { encodeRegionPack, REGION_PACK_VERSION, REGION_SIZE, regionOf } from '../src/shared/region-pack.ts';
 import { buildBoundary, simplifiedBoundary } from './lib/boundary.ts';
+import { loadElevation } from './lib/elevation.ts';
 import { chunkFeatures } from './lib/chunker.ts';
 import { isWantedRelation, isWantedWay, osmToFeatures } from './lib/osm-to-features.ts';
 import { readOsmPbf } from './lib/pbf-reader.ts';
@@ -220,6 +221,34 @@ const main = async () => {
 
   if (chunks.size === 0) throw new Error('El pipeline no ha producido ningún chunk.');
 
+  // Relief: a grid of height samples per chunk, edges shared with the neighbours.
+  const elevation = source === 'demo' ? undefined : config.elevation;
+  if (elevation) {
+    const margin = config.chunkSize;
+    const [north, west] = projector.toGeo(bounds.minX - margin, bounds.minZ - margin);
+    const [south, east] = projector.toGeo(bounds.maxX + margin, bounds.maxZ + margin);
+    const sample = await loadElevation(elevation, { south, west, north, east }, resolve(PROJECT_ROOT, elevation.cacheDir), (message) =>
+      console.log(`[aftermap] ${message}`),
+    );
+    const n = elevation.samples;
+    const step = config.chunkSize / (n - 1);
+    let highest = -Infinity;
+    for (const chunk of chunks.values()) {
+      const heights: number[] = new Array(n * n);
+      for (let j = 0; j < n; j += 1) {
+        for (let i = 0; i < n; i += 1) {
+          const [lat, lon] = projector.toGeo(chunk.cx * config.chunkSize + i * step, chunk.cz * config.chunkSize + j * step);
+          // Near the coast the dataset dips into the sea floor; land never goes below the sea.
+          const meters = Math.max(0, sample(lat, lon));
+          heights[j * n + i] = Math.round(meters * 10) / 10;
+          highest = Math.max(highest, meters);
+        }
+      }
+      chunk.terrain = { samples: n, heights };
+    }
+    console.log(`[aftermap] relieve: ${n}×${n} alturas por chunk, máximo ${highest.toFixed(0)} m`);
+  }
+
   await rm(outputDir, { recursive: true, force: true });
   await mkdir(regionsDir, { recursive: true });
 
@@ -261,6 +290,7 @@ const main = async () => {
     bounds,
     // The border the player cannot cross; absent for worlds without one.
     boundary: boundary ? simplifiedBoundary(boundary, BOUNDARY_TOLERANCE) : null,
+    terrain: elevation ? { samples: elevation.samples, source: elevation.attribution } : null,
     spawn: findSpawn(chunks),
     stats,
   };

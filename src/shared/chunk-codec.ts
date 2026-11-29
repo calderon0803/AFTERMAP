@@ -26,6 +26,11 @@
  *            varints: the first point relative to the chunk corner, each next
  *            one to the point before it. Neighbouring vertices are close, so
  *            most deltas take 1-2 bytes instead of 4.
+ *   terrain  u32 samples per side (0 = flat world, nothing follows) · i32 first
+ *            height dm · u32 byte length · zigzag varint deltas in dm of the
+ *            remaining samples (row-major, each to the one before), padded to 4.
+ *            Ground is smooth, so most deltas fit in one or two bytes; the
+ *            pipeline rounds heights to the decimetre, so this is lossless.
  *
  * Strings (ids, kinds, names) are stored once and referenced by index: kinds
  * repeat in every feature, and ids are kept as strings because looting
@@ -36,24 +41,26 @@ import { chunkKey } from './chunks.ts';
 import type { ChunkArea, ChunkBuilding, ChunkData, ChunkRoad, FlatRing } from './types.ts';
 
 const MAGIC = 0x434d4641; // 'AFMC' read as little-endian u32
-export const CHUNK_FORMAT_VERSION = 3;
+export const CHUNK_FORMAT_VERSION = 4;
 const NONE = 0xffffffff;
 
 /**
  * Zigzag varint deltas of a flat ring, in centimetres from the chunk corner.
  * @param flat [x, z, x, z, ...] meters
  */
+/** Appends a zigzag LEB128 varint: small negatives become small positives, then 7 bits per byte. */
+const pushVarint = (out: number[], value: number): void => {
+  let raw = value < 0 ? -value * 2 - 1 : value * 2;
+  while (raw >= 0x80) {
+    out.push((raw % 0x80) | 0x80);
+    raw = Math.floor(raw / 0x80);
+  }
+  out.push(raw);
+};
+
 const encodeRingPoints = (flat: number[], originX: number, originZ: number): Uint8Array => {
   const out: number[] = [];
-  const push = (value: number): void => {
-    // Zigzag maps small negatives to small positives; then 7 bits per byte.
-    let raw = value < 0 ? -value * 2 - 1 : value * 2;
-    while (raw >= 0x80) {
-      out.push((raw % 0x80) | 0x80);
-      raw = Math.floor(raw / 0x80);
-    }
-    out.push(raw);
-  };
+  const push = (value: number): void => pushVarint(out, value);
   let previousX = 0;
   let previousZ = 0;
   for (let i = 0; i < flat.length; i += 2) {
@@ -124,6 +131,13 @@ export const encodeChunk = (chunk: ChunkData, chunkSize: number): ArrayBuffer =>
   }
   for (const r of roads) size += 12 + ringBytes(r.path);
   for (const a of areas) size += 8 + ringBytes(a.ring);
+
+  // Terrain: first height absolute, then deltas.
+  const terrain = chunk.terrain;
+  const heightsDm = terrain ? Array.from(terrain.heights, (h) => Math.round(h * 10)) : [];
+  const terrainData: number[] = [];
+  for (let i = 1; i < heightsDm.length; i += 1) pushVarint(terrainData, heightsDm[i] - heightsDm[i - 1]);
+  size += terrain ? 12 + ((terrainData.length + 3) & ~3) : 4;
 
   // ------------------------------------------------------------------ write
   const buffer = new ArrayBuffer(size);
@@ -201,6 +215,16 @@ export const encodeChunk = (chunk: ChunkData, chunkSize: number): ArrayBuffer =>
     u32(kind);
     ring(a.ring);
   });
+
+  if (terrain) {
+    u32(terrain.samples);
+    i32(heightsDm[0]);
+    u32(terrainData.length);
+    bytesOut.set(terrainData, offset);
+    offset = (offset + terrainData.length + 3) & ~3;
+  } else {
+    u32(0);
+  }
 
   if (offset !== size) throw new Error(`Tamaño de chunk mal calculado (${offset} != ${size})`);
   return buffer;
@@ -333,5 +357,31 @@ export const decodeChunk = (buffer: ArrayBuffer): ChunkData => {
     areas[i] = { id, kind, ring: ring() };
   }
 
-  return { key: chunkKey(cx, cz), cx, cz, buildings, roads, areas };
+  // Terrain: absent (0 samples) in flat worlds.
+  let terrain: ChunkData['terrain'];
+  const samples = u32();
+  if (samples > 0) {
+    const heights = new Float32Array(samples * samples);
+    let height = i32();
+    const length = u32();
+    let cursor = offset;
+    heights[0] = height / 10;
+    for (let i = 1; i < heights.length; i += 1) {
+      let shift = 0;
+      let raw = 0;
+      let byte;
+      do {
+        byte = bytesIn[cursor++];
+        raw += (byte & 0x7f) * 2 ** shift;
+        shift += 7;
+      } while (byte & 0x80);
+      height += raw % 2 === 0 ? raw / 2 : -(raw + 1) / 2;
+      heights[i] = height / 10;
+    }
+    if (cursor - offset !== length) throw new Error('Chunk binario corrupto (terreno)');
+    offset = (offset + length + 3) & ~3;
+    terrain = { samples, heights };
+  }
+
+  return { key: chunkKey(cx, cz), cx, cz, buildings, roads, areas, ...(terrain ? { terrain } : {}) };
 };

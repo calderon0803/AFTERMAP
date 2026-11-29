@@ -66,6 +66,8 @@ export type WorldConfig = {
   overpass?: { endpoint: string; timeoutSeconds: number };
   geofabrik?: { url: string; file: string };
   boundary?: { name: string; adminLevel?: number };
+  /** Relief: elevation tiles, and how many height samples per chunk side. */
+  elevation?: { url: string; zoom: number; samples: number; cacheDir: string; attribution: string };
   buildings: { metersPerLevel: number; defaultLevelsByKind: Record<string, number> };
   roadWidths: Record<string, number>;
 };

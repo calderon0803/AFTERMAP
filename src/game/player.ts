@@ -150,7 +150,8 @@ export const createPlayer = ({ scene, physics, spawn }: { scene: THREE.Scene; ph
       current.z = z;
     },
 
-    teleport: (point: { x: number; z: number }) => {
+    /** @param point world coordinates; y is the ground height there */
+    teleport: (point: { x: number; z: number; y?: number }) => {
       velocity.x = 0;
       velocity.z = 0;
       character.teleport(point);

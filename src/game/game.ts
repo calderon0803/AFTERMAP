@@ -42,6 +42,8 @@ import { createZombieHorde } from './zombies.ts';
 import { displayNameOf, lootDurationOf } from './items.ts';
 
 const FALL_LIMIT = -30;
+/** Meters under the ground at which a player is considered fallen through it. */
+const FALL_BELOW_GROUND = 3;
 const BANDAGE_HEAL = 32;
 /** Seconds between the camera-to-player occlusion tests. */
 const OCCLUSION_INTERVAL = 0.12;
@@ -234,6 +236,23 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     pump();
   });
 
+  /**
+   * Puts the player on the ground at a point. Where that ground is not loaded
+   * yet (a respawn far away), the player is held there until it is: dropping
+   * them at sea level would put them inside a hill.
+   */
+  let pendingPlacement: { x: number; z: number } | null = null;
+  let lastKnownGround = 0;
+  const placeOnGround = (point: { x: number; z: number }): void => {
+    const ground = chunkManager.heightAt(point.x, point.z);
+    pendingPlacement = ground === null ? { x: point.x, z: point.z } : null;
+    if (ground !== null) lastKnownGround = ground;
+    player.teleport({ x: point.x, z: point.z, y: ground ?? lastKnownGround });
+  };
+
+  placeOnGround(startPoint);
+  camera.snapTo(new THREE.Vector3(startPoint.x, player.position().y, startPoint.z));
+
   let tick = 0;
 
 
@@ -306,12 +325,19 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     const command = input.sampleCommand();
     transport.sendCommand(command);
 
+    // Held in place until the ground under a far placement has streamed in.
+    if (pendingPlacement) placeOnGround(pendingPlacement);
+
     player.applyCommand(command, camera.getYaw(), step);
     physics.step();
     player.sync(step);
 
     const position = player.simulationPosition();
-    if (position.y < FALL_LIMIT) player.teleport(manifest.spawn);
+    // Fell through the ground (it streamed in while the player was under it,
+    // or a teleport did not know its height): back on top.
+    const ground = chunkManager.heightAt(position.x, position.z);
+    if (ground !== null && position.y < ground - FALL_BELOW_GROUND) placeOnGround(position);
+    else if (position.y < FALL_LIMIT) placeOnGround(manifest.spawn);
 
     // The border of the world (Cantabria) cannot be crossed: slide along it
     // by keeping whichever axis of the move stays inside.
@@ -332,7 +358,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       if (player.respawnIn() === 0) {
         const home = shelter.current();
         player.revive();
-        player.teleport(home ? home.door : manifest.spawn);
+        placeOnGround(home ? home.door : manifest.spawn);
         needs.recover();
         horde.clear();
         say(home ? `Vuelves en ti en tu refugio: ${home.label}` : 'Vuelves en ti lejos de la horda', 'good');
