@@ -36,6 +36,9 @@ const PICKS: Record<string, string> = {
   kills: 'death-skull',
   looted: 'cardboard-box',
   backpack: 'knapsack',
+  pouch: 'belt',
+  stash: 'chest',
+  reload: 'reload-gun-barrel',
   // Controls sheet
   move: 'walking-boot',
   fight: 'crosshair',

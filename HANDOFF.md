@@ -31,7 +31,7 @@ la pantalla de carga lo dice con el comando exacto.
 
 Controles: `F1` abre la hoja de controles (se abre sola en la primera partida y pausa el
 juego). Resumen: `WASD` moverse, `Shift` correr, `Espacio` saltar, `F` mantener para
-registrar un edificio, **clic izquierdo** atacar, `1-4`/`R` arma, `H` vendas, `C` comer,
+registrar un edificio, **clic izquierdo** atacar, `1-4` arma, `R` recargar, `H` vendas, `C` comer,
 `B` beber, `G` fortificar refugio, `Q`/`E` girar la cámara, rueda zoom, **clic derecho**
 inspeccionar un edificio, `F3` datos técnicos (fps, chunks, GPU, posición), `F4` sombras.
 
@@ -331,21 +331,32 @@ terminar se tira la tabla de botín según el uso del edificio (residencial, com
 industrial, dotacional) y el edificio queda marcado como vacío por su id cartográfico,
 así que sigue vacío aunque el chunk se descargue y vuelva.
 
-**Mochila** (`src/game/inventory.ts`, `BACKPACK` en la configuración). **8 huecos**, y en
-cada uno cabe un montón de un solo objeto: 4 latas, 4 botellas, 4 vendas, 10 chatarras,
-2 bidones o 24 balas. Llevar más de algo es llevar menos de otra cosa. Las armas van
-colgadas aparte y no ocupan hueco. `add()` mete lo que cabe y devuelve cuánto entró. Lo
-que no cabe al registrar **se queda en el edificio** (`leftovers` en `looting.ts`, se
-guarda en la partida): al volver con sitio, `F` lo recoge en 2 s. Lo que suelta un
-infectado y no cabe se pierde. En el HUD la mochila es un **botón** abajo a la derecha
-(con los huecos ocupados, «6/8») que abre una **ventana** (también con `I` o `Tab`; se
-cierra con `Esc`, la ×, o clic fuera). La ventana tiene las 8 casillas (las libres con
-borde discontinuo), las armas, y a la derecha el detalle del objeto elegido: qué hace,
-cuánto ocupa, **Usar** y **Tirar** (este pide confirmación). El juego no se pausa con ella
-abierta. Los textos de cada objeto están en `ITEMS` (`items.ts`).
+**Mochila, al estilo Resident Evil 2/3 Remake** (`src/game/inventory.ts`, `stash.ts`,
+`BACKPACK` en la configuración).
+- **Huecos:** empiezas con 8. Un montón de un objeto ocupa uno (4 latas, 4 botellas,
+  4 vendas, 10 chatarras, 2 bidones, 30 balas) y **las armas también van dentro**: la
+  palanca y la pistola ocupan 1, la escopeta y el rifle 2 (`WEAPONS[].size`). Los puños no
+  ocupan nada. Las **riñoneras** (botín raro) suman 2 huecos cada una, hasta 20.
+- **Cargadores:** cada arma de fuego lleva sus balas (`magazine`: pistola 12, escopeta 8
+  = 4 disparos, rifle 5); al disparar se gastan del cargador. `R` recarga desde la mochila
+  (`reloadSeconds`, 1,4–2,4 s; cambiar de arma la cancela) y con el cargador vacío se
+  recarga sola si hay balas. Un arma encontrada viene cargada. Las partidas anteriores a
+  los cargadores empiezan con el arma vacía y las balas en la mochila.
+- **Baúl:** en el refugio, sin límite, como el baúl de objetos de RE. Solo se usa estando
+  en casa (`SHELTER.HOME_RADIUS`). Guarda montones enteros y armas con sus balas.
+- **Lo que no cabe** al registrar se queda en el edificio (`leftovers` en `looting.ts`):
+  al volver con sitio, `F` lo recoge en 2 s. Un arma que ya tienes (en la mochila o en el
+  baúl) no vuelve a salir. Lo que suelta un infectado y no cabe se pierde.
+- **Ventana** (`I`, `Tab` o el botón de abajo a la derecha; `Esc`, la × o clic fuera
+  cierran). **Pausa el juego.** Casillas de la mochila (armas largas a doble ancho, libres
+  con borde discontinuo), el baúl si estás en casa, y a la derecha el detalle de lo
+  elegido con sus acciones: **Usar**, **Empuñar**, **Recargar** (instantáneo, porque está
+  en pausa), **Guardar en el baúl**, **Sacar a la mochila** y **Tirar** (pide
+  confirmación; las balas de un arma tirada vuelven a la mochila si caben). Los textos de
+  cada objeto están en `ITEMS` (`items.ts`).
 
 **Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
-gastan munición. El ataque resuelve por cono, sin proyectiles.
+disparan de su cargador. El ataque resuelve por cono, sin proyectiles.
 
 **Hambre y sed** (`src/game/needs.ts`). Bajan con el tiempo (la sed antes: 12 min frente a
 20) y más rápido corriendo. A cero quitan vida, y la vida solo se regenera con las dos por

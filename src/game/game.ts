@@ -38,8 +38,9 @@ import { createNeeds } from './needs.ts';
 import { createPlayer } from './player.ts';
 import { createSaveSlot } from './save.ts';
 import { createShelter } from './shelter.ts';
+import { createStash } from './stash.ts';
 import { createZombieHorde } from './zombies.ts';
-import { displayNameOf, lootDurationOf } from './items.ts';
+import { displayNameOf, lootDurationOf, WEAPONS } from './items.ts';
 
 const FALL_LIMIT = -30;
 /** Meters under the ground at which a player is considered fallen through it. */
@@ -90,7 +91,8 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   const player = createPlayer({ scene, physics, spawn: startPoint });
   const horde = createZombieHorde({ scene, physics, chunkManager });
   const inventory = createInventory();
-  const looting = createLooting({ chunkManager, inventory });
+  const stash = createStash();
+  const looting = createLooting({ chunkManager, inventory, owned: (id) => inventory.has(id) || stash.has(id) });
   const needs = createNeeds();
   const shelter = createShelter({ inventory, looting });
 
@@ -102,6 +104,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
 
   if (saved) {
     inventory.restore(saved.inventory);
+    stash.restore(saved.stash);
     looting.restore(saved.looting);
     needs.restore(saved.needs);
     shelter.restore(saved.shelter);
@@ -130,6 +133,39 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   let lastWeaponId = inventory.equippedId();
   let weaponChanged = false;
   let nextEmptyWarning = 0;
+  /** A magazine being refilled (R): the weapon, and when it is done. */
+  let reloading: { id: string; until: number; total: number } | null = null;
+
+  /** Starts refilling the equipped firearm's magazine from the backpack. */
+  const startReload = (): void => {
+    if (player.isDead() || reloading) return;
+    const id = inventory.equippedId();
+    const weapon = WEAPONS[id];
+    if (!weapon.ammo) return say(`${weapon.name}: no hay nada que recargar`);
+    if (!inventory.canReload(id)) {
+      return say(
+        inventory.loadedOf(id) >= (weapon.magazine ?? 0) ? `${weapon.name}: el cargador ya está lleno` : 'No te queda munición en la mochila',
+        'bad',
+      );
+    }
+    const seconds = weapon.reloadSeconds ?? 1.5;
+    reloading = { id, until: clock + seconds, total: seconds };
+    say(`Recargando ${weapon.name.toLowerCase()}…`);
+  };
+
+  /** Finishes (or drops) the reload in progress. */
+  const updateReload = (): void => {
+    if (!reloading) return;
+    // Switching weapons or dying abandons it.
+    if (inventory.equippedId() !== reloading.id || player.isDead()) {
+      reloading = null;
+      return;
+    }
+    if (clock < reloading.until) return;
+    const moved = inventory.reload(reloading.id);
+    if (moved > 0) say(`${WEAPONS[reloading.id].name} recargada (${inventory.loadedOf(reloading.id)}/${WEAPONS[reloading.id].magazine})`, 'good');
+    reloading = null;
+  };
 
   const say = (text: string, tone: 'info' | 'good' | 'bad' = 'info'): void => hud.pushEvent(text, tone, clock);
 
@@ -148,6 +184,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       position: dead ? (home ? home.door : manifest.spawn) : { x: position.x, z: position.z },
       health: dead ? 0 : player.health(),
       inventory: inventory.snapshot(),
+      stash: stash.snapshot(),
       looting: looting.snapshot(),
       needs: needs.snapshot(),
       shelter: shelter.snapshot(),
@@ -179,16 +216,47 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     } else if (id === 'scrap') {
       say(`La chatarra sirve para fortificar un refugio (G, ${SHELTER.SCRAP_COST} piezas)`);
     } else if (id === 'ammo') {
-      say('La munición la gastan las armas de fuego al disparar');
+      startReload();
+    } else if (WEAPONS[id]) {
+      if (inventory.equip(id)) say(`Empuñas ${WEAPONS[id].name.toLowerCase()}`);
     } else {
       say(`${displayNameOf(id)}: todavía no tiene uso`);
     }
   };
 
   hud.onItemAction((action, id) => {
+    const name = displayNameOf(id);
     if (action === 'use') return useItem(id);
-    const dropped = inventory.drop(id);
-    if (dropped > 0) say(`Tiras ${displayNameOf(id)} ×${dropped}`, 'bad');
+    if (action === 'equip') return useItem(id);
+    if (action === 'reload') {
+      // From the backpack, as in Resident Evil, reloading takes no time: the game is paused.
+      const moved = inventory.reload(id);
+      if (moved > 0) say(`${name} recargada (${inventory.loadedOf(id)}/${WEAPONS[id].magazine})`, 'good');
+      return;
+    }
+    const home = player.simulationPosition();
+    const atHome = shelter.isHome(home.x, home.z);
+    if (action === 'store') {
+      if (!atHome) return say('El baúl está en tu refugio', 'bad');
+      const stored = stash.store(inventory, id);
+      if (stored) say(`Guardas ${name}${WEAPONS[id] ? '' : ` ×${stored.count}`} en el baúl`);
+      return;
+    }
+    if (action === 'take') {
+      if (!atHome) return say('El baúl está en tu refugio', 'bad');
+      const moved = stash.take(inventory, id);
+      if (moved > 0) say(`Sacas ${name}${WEAPONS[id] ? '' : ` ×${moved}`} del baúl`);
+      else say(`No te cabe ${name.toLowerCase()} en la mochila`, 'bad');
+      return;
+    }
+    const dropped = inventory.extract(id);
+    if (!dropped) return;
+    say(`Tiras ${name}${WEAPONS[id] ? '' : ` ×${dropped.count}`}`, 'bad');
+    // A dropped gun's rounds go back to the backpack if there is room.
+    if (dropped.loaded) {
+      const ammo = WEAPONS[id].ammo;
+      if (ammo) inventory.add(ammo, dropped.loaded);
+    }
   });
 
   const input = createInput(canvas, {
@@ -209,7 +277,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       const result = inventory.selectSlot(slot);
       if (result.name && !result.id) say(`${result.name}: aún no tienes ninguna. Búscala registrando edificios`);
     },
-    onCycleWeapon: (step) => inventory.cycleWeapon(step),
+    onReload: () => startReload(),
     onUseBandage: () => useItem('bandage'),
     onEat: () => useItem('food'),
     onDrink: () => useItem('water'),
@@ -289,13 +357,17 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     const weapon = inventory.equipped();
 
     if (weapon.ammo) {
+      if (reloading) return;
+      const id = inventory.equippedId();
       const needed = weapon.perShot ?? 1;
-      if (!inventory.consume(weapon.ammo, needed)) {
+      if (!inventory.fire(id, needed)) {
+        player.registerAttack(0.35);
+        // An empty magazine reloads by itself if there is ammo to put in it.
+        if (inventory.canReload(id)) return startReload();
         if (clock >= nextEmptyWarning) {
           nextEmptyWarning = clock + 1.5;
-          say(`${weapon.name} sin ${displayNameOf(weapon.ammo).toLowerCase()}`, 'bad');
+          say(`${weapon.name}: sin munición`, 'bad');
         }
-        player.registerAttack(0.35);
         return;
       }
     }
@@ -365,7 +437,8 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   const fixedUpdate = (step: number): void => {
     // The controls sheet pauses the world: nobody reads it with a zombie on them.
     // Sampling still drains the keys pressed meanwhile.
-    if (hud.isHelpOpen()) {
+    // So does the backpack, as in Resident Evil.
+    if (hud.isHelpOpen() || hud.isBackpackOpen()) {
       input.sampleCommand();
       return;
     }
@@ -412,6 +485,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
         say(home ? `Vuelves en ti en tu refugio: ${home.label}` : 'Vuelves en ti lejos de la horda', 'good');
       }
     } else {
+      updateReload();
       if (command.attack && player.canAttack()) attack(position);
       lootState = updateLooting(command.search, position, step);
 
@@ -559,6 +633,11 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       ammo: inventory.countOf('ammo'),
       items: inventory.list(),
       backpack: inventory.capacity(),
+      pack: inventory.entries(),
+      magazines: inventory.magazines(),
+      reload: reloading ? { id: reloading.id, progress: 1 - Math.max(0, reloading.until - clock) / reloading.total } : null,
+      stash: shelter.isHome(simulation.x, simulation.z) ? stash.entries() : null,
+      stashVersion: stash.version(),
       inventoryVersion: inventory.version(),
       prompt,
       loot:

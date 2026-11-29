@@ -16,9 +16,13 @@ import type { ChunkManager } from '../world/chunk-manager.ts';
 import type { Inventory } from './inventory.ts';
 import type { BuildingMeta } from '../shared/types.ts';
 import { BACKPACK, LOOT } from '../config/game.config.ts';
-import { displayNameOf, lootDurationOf, rollLoot } from './items.ts';
+import { displayNameOf, lootDurationOf, rollLoot, WEAPONS } from './items.ts';
 
-export const createLooting = ({ chunkManager, inventory, random = Math.random }: { chunkManager: ChunkManager; inventory: Inventory; random?: () => number }) => {
+/**
+ * @param owned weapons the player already has somewhere (backpack or chest):
+ *   finding a second one is just noise, so it is not offered
+ */
+export const createLooting = ({ chunkManager, inventory, owned = () => false, random = Math.random }: { chunkManager: ChunkManager; inventory: Inventory; owned?: (id: string) => boolean; random?: () => number }) => {
   const emptied: Set<string> = new Set();
   /** Building id -> what was found there and did not fit. */
   const leftovers: Map<string, { id: string; count: number }[]> = new Map();
@@ -94,7 +98,9 @@ export const createLooting = ({ chunkManager, inventory, random = Math.random }:
 
       const building = active.meta;
       const pickup = active.pickup;
-      const offered = pickup ? (leftovers.get(building.id) ?? []) : rollLoot(building, random);
+      const offered = (pickup ? (leftovers.get(building.id) ?? []) : rollLoot(building, random)).filter(
+        (entry) => !WEAPONS[entry.id] || !owned(entry.id),
+      );
       const found: { id: string; count: number }[] = [];
       const left: { id: string; count: number }[] = [];
       for (const entry of offered) {

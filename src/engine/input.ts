@@ -38,7 +38,7 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
   /** Esc: closes whatever window is open. */
   onEscape: () => void,
   onSelectWeapon: (slot: number) => void,
-  onCycleWeapon: (step: number) => void,
+  onReload: () => void,
   onUseBandage: () => void,
   onEat: () => void,
   onDrink: () => void,
@@ -58,7 +58,7 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
 
     if (event.code === 'KeyQ') handlers.onRotate(-1);
     if (event.code === 'KeyE') handlers.onRotate(1);
-    if (event.code === 'KeyR') handlers.onCycleWeapon(1);
+    if (event.code === 'KeyR') handlers.onReload();
     if (event.code === 'KeyH') handlers.onUseBandage();
     if (event.code === 'KeyC') handlers.onEat();
     if (event.code === 'KeyB') handlers.onDrink();

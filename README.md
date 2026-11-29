@@ -39,10 +39,11 @@ generada. Si falta, la pantalla de carga lo dice.
 | `Espacio` | Saltar |
 | `F` (mantener) | Registrar el edificio que tienes delante |
 | Clic izquierdo | Atacar con el arma equipada |
-| `1` – `4` / `R` | Elegir arma (cuerpo a cuerpo, pistola, escopeta, rifle) o pasar a la siguiente |
+| `1` – `4` | Elegir arma (cuerpo a cuerpo, pistola, escopeta, rifle) |
+| `R` | Recargar desde la mochila |
 | `H` | Usar vendas |
 | `C` / `B` | Comer / beber |
-| `I` / `Tab` | Abrir la mochila |
+| `I` / `Tab` | Abrir la mochila (pausa el juego) |
 | `G` | Fortificar como refugio el edificio registrado que tienes delante |
 | `Q` / `E` | Girar la cámara en pasos de 90° |
 | Rueda, `+` / `-` | Zoom |
@@ -70,10 +71,13 @@ Apareces en una calle de Torrelavega con las manos vacías.
 - **Un refugio**: un edificio que ya hayas registrado se puede fortificar con chatarra
   (`G`). Allí te recuperas antes, los infectados no aparecen cerca y es donde vuelves si
   caes.
-- **La mochila tiene 8 huecos**, y en cada uno cabe un montón de un objeto (4 latas,
-  24 balas, 10 chatarras...). Lo que no te cabe al registrar se queda en el edificio y
-  puedes volver a por ello. Se abre con su botón (abajo a la derecha), `I` o `Tab`: ahí
-  ves qué hace cada cosa y puedes usarla o tirarla. Las armas no ocupan sitio.
+- **La mochila funciona como en Resident Evil 2/3:** 8 huecos para empezar, ampliables
+  con riñoneras hasta 20. Un montón de un objeto ocupa uno (4 latas, 30 balas...) y las
+  armas también: la escopeta y el rifle, dos. Lo que no te cabe se queda en el edificio,
+  y en tu refugio hay un **baúl** sin límite para guardar lo que no quieras llevar. Se abre
+  con su botón (abajo a la derecha), `I` o `Tab`, y **pausa el juego**: ahí usas, empuñas,
+  recargas, guardas o tiras.
+- **Las armas de fuego tienen cargador:** `R` recarga desde la mochila.
 - Si caes, reapareces en tu refugio (o lejos de la horda si no tienes) conservando la mochila.
 - **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.
 

@@ -102,12 +102,15 @@
           <div class="pack__body">
             <div class="pack__main">
               <div id="inventory-list" class="inventory"></div>
-              <h3 class="pack__sub">Armas <small>no ocupan hueco</small></h3>
-              <div id="pack-weapons" class="pack__weapons"></div>
+              <div id="stash-section" hidden>
+                <h3 class="pack__sub"><i data-icon="stash"></i>Baúl del refugio <small>sin límite</small></h3>
+                <div id="stash-list" class="inventory inventory--stash"></div>
+              </div>
+              <p id="stash-away" class="pack__away"><i data-icon="stash"></i>El baúl está en tu refugio: allí puedes guardar lo que no te quepa.</p>
             </div>
             <aside class="pack__detail" id="pack-detail"></aside>
           </div>
-          <p class="pack__foot"><kbd>I</kbd> o <kbd>Esc</kbd> cerrar · el juego sigue mientras miras</p>
+          <p class="pack__foot">Juego en pausa · <kbd>I</kbd> o <kbd>Esc</kbd> cerrar</p>
         </section>
       </div>
 
@@ -128,14 +131,15 @@
             <div>
               <h3><i data-icon="fight"></i>Luchar</h3>
               <p><kbd>Clic izq.</kbd> atacar</p>
-              <p><kbd>1</kbd> cuerpo a cuerpo · <kbd>2</kbd> pistola · <kbd>3</kbd> escopeta · <kbd>4</kbd> rifle · <kbd>R</kbd> siguiente</p>
+              <p><kbd>1</kbd> cuerpo a cuerpo · <kbd>2</kbd> pistola · <kbd>3</kbd> escopeta · <kbd>4</kbd> rifle</p>
+              <p><kbd>R</kbd> recargar desde la mochila</p>
               <p>Las armas de fuego gastan munición y hacen ruido</p>
             </div>
             <div>
               <h3><i data-icon="survive"></i>Sobrevivir</h3>
               <p><kbd>F</kbd> mantener junto a una fachada · registrar</p>
               <p><kbd>H</kbd> vendarte · <kbd>C</kbd> comer · <kbd>B</kbd> beber</p>
-              <p><kbd>I</kbd> o <kbd>Tab</kbd> abrir la mochila (8 huecos)</p>
+              <p><kbd>I</kbd> o <kbd>Tab</kbd> mochila (pausa): las armas también ocupan sitio</p>
               <p><kbd>G</kbd> fortificar un edificio vacío como refugio</p>
             </div>
             <div>
