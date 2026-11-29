@@ -15,7 +15,9 @@
  */
 
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
-import { displayNameOf, WEAPONS } from '../game/items.ts';
+import { stackOf } from '../game/inventory.ts';
+import type { PackEntry, Stored } from '../game/inventory.ts';
+import { displayNameOf, ITEMS, WEAPON_SLOTS, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import { hydrateIcons, icon } from './icons.ts';
 
@@ -51,6 +53,17 @@ export type HudData = {
   weapons: string[];
   ammo: number;
   items: { id: string; count: number }[];
+  /** Backpack slots in use and in total. */
+  backpack: { used: number; slots: number; max: number };
+  /** What fills the backpack's slots. */
+  pack: PackEntry[];
+  /** Rounds in each carried firearm. */
+  magazines: Record<string, number>;
+  /** The reload in progress, 0..1. */
+  reload: { id: string; progress: number } | null;
+  /** The shelter's chest, only when the player is at home. */
+  stash: Stored[] | null;
+  stashVersion: number;
   inventoryVersion: number;
   /** What the player can do right here; `key` is drawn as a keycap, `icon` beside it. */
   prompt: { key: string | null; icon: string; text: string; blocked: boolean } | null;
@@ -62,10 +75,11 @@ const LOG_SECONDS = 5;
 /** The performance readout changes every frame; refreshing it faster is unreadable anyway. */
 const STATS_INTERVAL = 0.25;
 
-/** Items used with a key, shown beside the need they fix rather than in the backpack. */
-const QUICK_ITEMS = new Set(['bandage', 'food', 'water']);
 /** Below this a need (or health) is low enough to point at the key that fixes it. */
 const URGENT_RATIO = 0.35;
+
+/** What the backpack window can ask the game to do with something. */
+export type ItemAction = 'use' | 'equip' | 'reload' | 'drop' | 'store' | 'take';
 
 /** A keycap element. */
 const keycap = (label: string): HTMLElement => {
@@ -92,6 +106,7 @@ const write = (node: HTMLElement, key: string, value: string | boolean) => {
   if (key === 'textContent') node.textContent = String(value);
   else if (key === 'className') node.className = String(value);
   else if (key === 'hidden') node.hidden = Boolean(value);
+  else if (key === 'title') node.title = String(value);
   else node.style.setProperty(key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), String(value));
 };
 const setText = (node: HTMLElement, text: string): void => write(node, 'textContent', text);
@@ -137,6 +152,16 @@ export const createHud = () => {
     shelter: byId('vital-shelter'),
     weaponSlots: byId('weapon-slots'),
     inventory: byId('inventory-list'),
+    packCount: byId('pack-count'),
+    packCountWindow: byId('pack-count-window'),
+    pack: byId('pack-overlay'),
+    packButton: byId('pack-button'),
+    packClose: byId('pack-close'),
+    stashSection: byId('stash-section'),
+    stashList: byId('stash-list'),
+    stashAway: byId('stash-away'),
+    packDetail: byId('pack-detail'),
+    shelterChip: byId('shelter-chip'),
     prompt: byId('prompt'),
     lootPanel: byId('loot-panel'),
     lootLabel: byId('loot-label'),
@@ -166,9 +191,189 @@ export const createHud = () => {
     nodes.help.hidden = true;
   });
 
+  // Backpack window, Resident Evil style: the backpack's slots (weapons
+  // spanning their size), the shelter's chest when at home, and a detail pane
+  // that acts on whatever is selected. The game pauses while it is open.
+  let onItemAction: (action: ItemAction, id: string) => void = () => {};
+  let selected: { from: 'pack' | 'stash'; id: string } | null = null;
+  let dropArmed = false;
+  /** The last data seen, so a click can redraw the window without waiting a frame. */
+  let lastData: HudData | null = null;
+
+  const actionButton = (action: ItemAction, label: string, options: { key?: string; danger?: boolean; disabled?: boolean } = {}): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `button${options.danger ? ' button--danger' : ''}${options.danger && dropArmed ? ' is-armed' : ''}`;
+    button.dataset.action = action;
+    button.disabled = Boolean(options.disabled);
+    button.append(document.createTextNode(label));
+    if (options.key) button.append(keycap(options.key));
+    return button;
+  };
+
+  const renderDetail = (): void => {
+    const data = lastData;
+    const fromPack = selected?.from === 'pack';
+    const entry = data && selected
+      ? fromPack
+        ? data.pack.find((item) => item.id === selected?.id)
+        : data.stash?.find((item) => item.id === selected?.id)
+      : undefined;
+    if (!data || !selected || !entry) {
+      selected = null;
+      const empty = document.createElement('p');
+      empty.className = 'pack__empty';
+      empty.textContent = data && data.pack.length > 0
+        ? 'Elige algo para ver qué es y qué puedes hacer con ello.'
+        : 'La mochila está vacía. Registra edificios (F) para llenarla.';
+      nodes.packDetail.replaceChildren(empty);
+      return;
+    }
+
+    const id = entry.id;
+    const weapon = WEAPONS[id];
+    const title = document.createElement('h3');
+    title.append(icon(id, 'icon pack__detail-icon'), document.createTextNode(displayNameOf(id)));
+    const amount = document.createElement('p');
+    amount.className = 'pack__amount';
+    const description = document.createElement('p');
+    description.className = 'pack__description';
+    if (weapon) {
+      const parts = [`Ocupa ${weapon.size} ${weapon.size === 1 ? 'hueco' : 'huecos'}`];
+      if (weapon.magazine) parts.push(`cargador ${entry.loaded ?? 0}/${weapon.magazine}`);
+      amount.textContent = parts.join(' · ');
+      description.textContent = `Daño ${weapon.damage} · alcance ${weapon.range} m${weapon.ammo ? ` · gasta ${weapon.perShot ?? 1} por disparo` : ' · silenciosa'}`;
+    } else {
+      const stack = stackOf(id);
+      const slots = Math.ceil(entry.count / stack);
+      amount.textContent = `×${entry.count} · ${stack} por hueco · ${slots} ${slots === 1 ? 'hueco' : 'huecos'}`;
+      description.textContent = ITEMS[id]?.description ?? '';
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'pack__actions';
+    if (!fromPack) {
+      actions.append(actionButton('take', 'Sacar a la mochila'));
+    } else {
+      if (weapon) {
+        const inHand = data.weaponId === id;
+        actions.append(actionButton('equip', inHand ? 'En la mano' : 'Empuñar', { disabled: inHand }));
+        if (weapon.magazine && weapon.ammo) {
+          const reserve = data.items.find((item) => item.id === weapon.ammo)?.count ?? 0;
+          const full = (entry.loaded ?? 0) >= weapon.magazine;
+          actions.append(actionButton('reload', 'Recargar', { key: 'R', disabled: full || reserve === 0 }));
+        }
+      } else if (ITEMS[id]?.use) {
+        actions.append(actionButton('use', 'Usar', { key: ITEMS[id].use }));
+      }
+      if (data.stash) actions.append(actionButton('store', 'Guardar en el baúl'));
+      actions.append(
+        actionButton('drop', dropArmed ? `¿Seguro? Tirar${weapon ? '' : ` ×${entry.count}`}` : 'Tirar', { danger: true }),
+      );
+    }
+    nodes.packDetail.replaceChildren(title, amount, description, actions);
+  };
+
+  /** A tile of the window: an icon, a count in the corner, spanning `size` slots. */
+  const tile = (from: 'pack' | 'stash', id: string, label: string, size = 1, full = false): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const isSelected = selected?.from === from && selected.id === id;
+    button.className = `item${full ? ' item--full' : ''}${isSelected ? ' item--selected' : ''}${size > 1 ? ' item--wide' : ''}`;
+    button.style.gridColumn = size > 1 ? `span ${size}` : '';
+    button.dataset.id = id;
+    button.dataset.from = from;
+    button.title = displayNameOf(id);
+    const count = document.createElement('b');
+    count.textContent = label;
+    button.append(icon(id, 'icon item__icon'), count);
+    return button;
+  };
+
+  const renderWindow = (): void => {
+    const data = lastData;
+    if (!data) return;
+    const { used, slots } = data.backpack;
+    for (const count of [nodes.packCount, nodes.packCountWindow]) {
+      setText(count, `${used}/${slots}`);
+      write(count, 'className', `pack__count${used >= slots ? ' pack__count--full' : ''}`);
+    }
+
+    // Backpack: weapons first (two slots for long guns), then a tile per
+    // stack, then the free slots, so the limit is in plain sight.
+    const tiles: HTMLElement[] = [];
+    for (const entry of data.pack) {
+      if (entry.weapon) {
+        const weapon = WEAPONS[entry.id];
+        tiles.push(tile('pack', entry.id, weapon.magazine ? `${entry.loaded ?? 0}/${weapon.magazine}` : '', entry.size));
+        continue;
+      }
+      const stack = stackOf(entry.id);
+      for (let left = entry.count; left > 0; left -= stack) {
+        const amount = Math.min(stack, left);
+        tiles.push(tile('pack', entry.id, String(amount), 1, amount === stack));
+      }
+    }
+    for (let free = used; free < slots; free += 1) {
+      const empty = document.createElement('div');
+      empty.className = 'item item--free';
+      tiles.push(empty);
+    }
+    nodes.inventory.replaceChildren(...tiles);
+
+    // The chest, only at home.
+    write(nodes.stashSection, 'hidden', data.stash === null);
+    write(nodes.stashAway, 'hidden', data.stash !== null);
+    if (data.stash) {
+      nodes.stashList.replaceChildren(
+        ...(data.stash.length > 0
+          ? data.stash.map((entry) =>
+              tile('stash', entry.id, WEAPONS[entry.id] ? (WEAPONS[entry.id].magazine ? `${entry.loaded ?? 0}/${WEAPONS[entry.id].magazine}` : '') : String(entry.count)),
+            )
+          : [Object.assign(document.createElement('p'), { className: 'pack__empty', textContent: 'Vacío. Guarda aquí lo que no quieras llevar encima.' })]),
+      );
+    }
+    renderDetail();
+  };
+
+  const setBackpackOpen = (open: boolean): void => {
+    nodes.pack.hidden = !open;
+    dropArmed = false;
+    if (open) renderWindow();
+  };
+
+  nodes.packButton.addEventListener('click', () => setBackpackOpen(nodes.pack.hidden !== false));
+  nodes.packClose.addEventListener('click', () => setBackpackOpen(false));
+  nodes.pack.addEventListener('click', (event) => {
+    // A click on the dimmed backdrop closes, like any game window.
+    if (event.target === nodes.pack) setBackpackOpen(false);
+  });
+  const onTileClick = (event: Event): void => {
+    const target = (event.target as Element | null)?.closest<HTMLElement>('.item[data-id]');
+    if (!target?.dataset.id) return;
+    selected = { from: target.dataset.from === 'stash' ? 'stash' : 'pack', id: target.dataset.id };
+    dropArmed = false;
+    renderWindow();
+  };
+  nodes.inventory.addEventListener('click', onTileClick);
+  nodes.stashList.addEventListener('click', onTileClick);
+  nodes.packDetail.addEventListener('click', (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-action]');
+    if (!button || button.disabled || !selected) return;
+    const action = button.dataset.action as ItemAction;
+    if (action === 'drop' && !dropArmed) {
+      // Dropping loses it for good: the button asks once more.
+      dropArmed = true;
+      renderDetail();
+      return;
+    }
+    dropArmed = false;
+    onItemAction(action, selected.id);
+  });
+
   let log: { text: string, tone: string, until: number }[] = [];
   let logDirty = false;
-  let inventoryVersion = -1;
+  let packKey = '';
   let lastStatsAt = -Infinity;
   let hotbarKey = '';
   let promptKey = '';
@@ -189,6 +394,11 @@ export const createHud = () => {
   };
 
   return {
+    /** Who handles what the backpack window asks for. */
+    onItemAction: (handler: (action: ItemAction, id: string) => void): void => {
+      onItemAction = handler;
+    },
+
     setWorld: (manifest: WorldManifest): void => {
       nodes.worldName.textContent = `${manifest.name} · ${manifest.stats.buildings.toLocaleString('es-ES')} edificios`;
       nodes.attribution.textContent = manifest.attribution ?? '';
@@ -231,6 +441,14 @@ export const createHud = () => {
     },
 
     isHelpOpen: (): boolean => !nodes.help.hidden,
+
+    isBackpackOpen: (): boolean => nodes.pack.hidden === false,
+
+    /**
+     * Opens or closes the backpack window (I, Tab, or its button).
+     * @param [open] forces a state instead of toggling
+     */
+    toggleBackpack: (open?: boolean): void => setBackpackOpen(open === undefined ? nodes.pack.hidden !== false : open),
 
     update: (data: HudData): void => {
       // The technical readout costs DOM writes: none while it is hidden.
@@ -280,9 +498,17 @@ export const createHud = () => {
       setText(
         nodes.shelter,
         data.shelter
-          ? // Distance first: a long building name must not push it out of view.
-            `${data.shelter.distance < 10 ? 'Estás en él' : `A ${Math.round(data.shelter.distance)} m`} · ${data.shelter.label}`
-          : `Ninguno. Vacía un edificio y pulsa G junto a él (${SHELTER.SCRAP_COST} chatarra).`,
+          ? data.shelter.distance < 10
+            ? 'En tu refugio'
+            : `Refugio a ${Math.round(data.shelter.distance)} m`
+          : 'Sin refugio',
+      );
+      write(
+        nodes.shelterChip,
+        'title',
+        data.shelter
+          ? data.shelter.label
+          : `Vacía un edificio registrándolo y pulsa G junto a él (${SHELTER.SCRAP_COST} chatarra)`,
       );
 
       // Each need next to the key that fixes it, with what is left of the item.
@@ -302,57 +528,58 @@ export const createHud = () => {
       }
 
       // Hotbar: rebuilt only when what it shows changes.
-      const nextHotbar = `${data.weapons.join(',')}|${data.weaponId}|${data.ammo}`;
+      const reloadStep = data.reload ? Math.round(data.reload.progress * 10) : -1;
+      const nextHotbar = `${data.weapons.join(',')}|${data.weaponId}|${data.ammo}|${JSON.stringify(data.magazines)}|${reloadStep}`;
       if (nextHotbar !== hotbarKey) {
         hotbarKey = nextHotbar;
         nodes.weaponSlots.replaceChildren(
-          ...data.weapons.map((id: string, index: number) => {
-            const weapon = WEAPONS[id];
+          // A slot per weapon, always: the ones not found yet show as dim
+          // silhouettes, so the player knows what there is to find and the
+          // keys never move.
+          ...WEAPON_SLOTS.map((kind, index: number) => {
+            const id = data.weapons.find((carried) => WEAPONS[carried].slot === kind.id) ?? null;
             const slot = document.createElement('div');
-            slot.className = `slot${id === data.weaponId ? ' slot--active' : ''}`;
-            slot.title = weapon.name;
-            const name = document.createElement('span');
-            name.className = 'slot__name';
-            name.textContent = weapon.name;
-            const detail = document.createElement('span');
-            detail.className = `slot__detail${weapon.ammo && data.ammo < (weapon.perShot ?? 1) ? ' slot__detail--empty' : ''}`;
-            if (weapon.ammo) {
-              const count = document.createElement('span');
-              count.textContent = String(data.ammo);
-              detail.append(icon('ammo'), count);
-            } else {
-              detail.textContent = 'cuerpo a cuerpo';
+            slot.className = `slot${id && id === data.weaponId ? ' slot--active' : ''}${id ? '' : ' slot--missing'}`;
+            if (!id) {
+              slot.title = `${kind.name} · aún no tienes ninguna`;
+              slot.append(keycap(String(index + 1)), icon(kind.icon, 'icon slot__icon'));
+              return slot;
             }
-            slot.append(keycap(String(index + 1)), icon(id, 'icon slot__icon'), name, detail);
+            const weapon = WEAPONS[id];
+            // Icon only: the name is in the tooltip, the key in the corner,
+            // and firearms show the magazine and, small, what is left to reload.
+            const inMagazine = data.magazines[id] ?? 0;
+            slot.title = weapon.magazine ? `${weapon.name} · ${inMagazine}/${weapon.magazine} · ${data.ammo} en la mochila` : weapon.name;
+            slot.append(keycap(String(index + 1)), icon(id, 'icon slot__icon'));
+            if (weapon.magazine) {
+              const ammo = document.createElement('b');
+              ammo.className = `slot__ammo${inMagazine < (weapon.perShot ?? 1) ? ' slot__ammo--empty' : ''}`;
+              ammo.textContent = String(inMagazine);
+              const reserve = document.createElement('small');
+              reserve.textContent = `/${data.ammo}`;
+              ammo.append(reserve);
+              slot.append(ammo);
+              if (data.reload?.id === id) {
+                const bar = document.createElement('i');
+                bar.className = 'slot__reload';
+                bar.style.width = `${Math.round(data.reload.progress * 100)}%`;
+                slot.append(bar);
+              }
+            }
             return slot;
           }),
         );
       }
 
-      if (data.inventoryVersion !== inventoryVersion) {
-        inventoryVersion = data.inventoryVersion;
-        const rest = data.items.filter((entry) => !QUICK_ITEMS.has(entry.id));
-        if (rest.length === 0) {
-          const empty = document.createElement('span');
-          empty.className = 'muted';
-          empty.textContent = 'Nada más. Registra edificios para encontrar cosas.';
-          nodes.inventory.replaceChildren(empty);
-        } else {
-          // One tile per item: icon and count up front, name underneath.
-          nodes.inventory.replaceChildren(
-            ...rest.map((entry) => {
-              const tile = document.createElement('div');
-              tile.className = 'item';
-              tile.title = displayNameOf(entry.id);
-              const count = document.createElement('b');
-              count.textContent = `×${entry.count}`;
-              const name = document.createElement('span');
-              name.textContent = displayNameOf(entry.id);
-              tile.append(icon(entry.id, 'icon item__icon'), count, name);
-              return tile;
-            }),
-          );
-        }
+      lastData = data;
+      const nextPack = `${data.inventoryVersion}|${data.stashVersion}|${data.stash === null ? 0 : 1}|${data.weaponId}`;
+      if (nextPack !== packKey) {
+        packKey = nextPack;
+        const { used, slots } = data.backpack;
+        setText(nodes.packCount, `${used}/${slots}`);
+        write(nodes.packCount, 'className', `pack__count${used >= slots ? ' pack__count--full' : ''}`);
+        // The window is only built while it is open.
+        if (!nodes.pack.hidden) renderWindow();
       }
 
       if (data.prompt) {

@@ -7,8 +7,10 @@ export type SaveData = {
   savedAt?: number;
   position?: { x: number; z: number };
   health?: number;
-  inventory?: { items?: [string, number][]; weapons?: string[]; equipped?: string };
-  looting?: { emptied?: string[]; searched?: number };
+  inventory?: { items?: [string, number][]; weapons?: string[]; loaded?: [string, number][]; extraSlots?: number; equipped?: string };
+  /** The shelter's chest. */
+  stash?: { id: string; count: number; loaded?: number }[];
+  looting?: { emptied?: string[]; searched?: number; leftovers?: [string, { id: string; count: number }[]][] };
   needs?: { hunger?: number; thirst?: number };
   shelter?: { id: string; label: string; door: { x: number; z: number } } | null;
 };

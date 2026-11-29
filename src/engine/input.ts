@@ -34,8 +34,11 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
   onToggleShadows: () => void,
   /** @param open forces a state; undefined toggles */
   onToggleHelp: (open?: boolean) => void,
+  onToggleBackpack: () => void,
+  /** Esc: closes whatever window is open. */
+  onEscape: () => void,
   onSelectWeapon: (slot: number) => void,
-  onCycleWeapon: (step: number) => void,
+  onReload: () => void,
   onUseBandage: () => void,
   onEat: () => void,
   onDrink: () => void,
@@ -55,7 +58,7 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
 
     if (event.code === 'KeyQ') handlers.onRotate(-1);
     if (event.code === 'KeyE') handlers.onRotate(1);
-    if (event.code === 'KeyR') handlers.onCycleWeapon(1);
+    if (event.code === 'KeyR') handlers.onReload();
     if (event.code === 'KeyH') handlers.onUseBandage();
     if (event.code === 'KeyC') handlers.onEat();
     if (event.code === 'KeyB') handlers.onDrink();
@@ -64,7 +67,7 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
     if (event.code === 'Minus' || event.code === 'NumpadSubtract') handlers.onZoom(-1);
     if (event.code.startsWith('Digit')) {
       const slot = Number(event.code.slice(5));
-      if (slot >= 1 && slot <= 5) handlers.onSelectWeapon(slot);
+      if (slot >= 1 && slot <= 4) handlers.onSelectWeapon(slot);
     }
     if (event.code === 'F3') {
       event.preventDefault();
@@ -79,7 +82,12 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
       event.preventDefault();
       handlers.onToggleHelp();
     }
-    if (event.code === 'Escape') handlers.onToggleHelp(false);
+    if (event.code === 'KeyI' || event.code === 'Tab') {
+      // Tab would otherwise move the focus around the page.
+      event.preventDefault();
+      handlers.onToggleBackpack();
+    }
+    if (event.code === 'Escape') handlers.onEscape();
     if (MOVE_KEYS[event.code] || event.code === 'Space') event.preventDefault();
   };
 

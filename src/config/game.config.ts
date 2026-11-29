@@ -183,6 +183,25 @@ export const HEALTH_BARS = {
   LOW_COLOR: 0xd9412e,
 };
 
+/**
+ * What the player can carry, Resident Evil 2/3 style: a stack of an item
+ * takes one slot, weapons take one or two (WEAPONS[].size), and belt pouches
+ * add slots. What does not fit goes in the shelter's chest.
+ */
+export const BACKPACK = {
+  /** Slots at the start. */
+  SLOTS: 8,
+  /** Each belt pouch found adds this many, up to MAX_SLOTS. */
+  POUCH_SLOTS: 2,
+  MAX_SLOTS: 20,
+  /** Most of an item one slot holds. */
+  STACK: { food: 4, water: 4, bandage: 4, scrap: 10, fuel: 2, ammo: 30 } as Record<string, number>,
+  /** For items missing above. */
+  DEFAULT_STACK: 5,
+  /** Seconds to pick up what did not fit when a building was searched. */
+  PICKUP_SECONDS: 2,
+};
+
 /** Looting. */
 export const LOOT = {
   /** How close to a facade the player has to be. */
