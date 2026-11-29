@@ -34,6 +34,9 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
   onToggleShadows: () => void,
   /** @param open forces a state; undefined toggles */
   onToggleHelp: (open?: boolean) => void,
+  onToggleBackpack: () => void,
+  /** Esc: closes whatever window is open. */
+  onEscape: () => void,
   onSelectWeapon: (slot: number) => void,
   onCycleWeapon: (step: number) => void,
   onUseBandage: () => void,
@@ -79,7 +82,12 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
       event.preventDefault();
       handlers.onToggleHelp();
     }
-    if (event.code === 'Escape') handlers.onToggleHelp(false);
+    if (event.code === 'KeyI' || event.code === 'Tab') {
+      // Tab would otherwise move the focus around the page.
+      event.preventDefault();
+      handlers.onToggleBackpack();
+    }
+    if (event.code === 'Escape') handlers.onEscape();
     if (MOVE_KEYS[event.code] || event.code === 'Space') event.preventDefault();
   };
 

@@ -83,13 +83,33 @@
         <p class="hint"><kbd>F1</kbd> controles</p>
       </div>
 
-      <section class="panel panel--pack" aria-label="Mochila y refugio">
-        <h2><i data-icon="backpack"></i>Mochila <small id="pack-count" class="pack__count">0/8</small></h2>
-        <div id="inventory-list" class="inventory"></div>
-        <p class="pack__hint">Clic: usar · Clic der. dos veces: tirar</p>
-        <h2 class="pack__shelter"><i data-icon="shelter"></i>Refugio</h2>
-        <p id="vital-shelter" class="shelter">—</p>
-      </section>
+      <div class="bottom-right">
+        <p class="shelter-chip" id="shelter-chip"><i data-icon="shelter"></i><span id="vital-shelter">Sin refugio</span></p>
+        <button type="button" class="pack-button" id="pack-button" title="Abrir la mochila (I)">
+          <i data-icon="backpack" class="pack-button__icon"></i>
+          <span class="pack-button__label">Mochila</span>
+          <b id="pack-count" class="pack__count">0/8</b>
+          <kbd>I</kbd>
+        </button>
+      </div>
+
+      <div class="overlay overlay--pack" id="pack-overlay" hidden>
+        <section class="panel pack" role="dialog" aria-labelledby="pack-title">
+          <header class="pack__header">
+            <h2 id="pack-title"><i data-icon="backpack"></i>Mochila <small id="pack-count-window" class="pack__count">0/8</small></h2>
+            <button type="button" class="pack__close" id="pack-close" aria-label="Cerrar">×</button>
+          </header>
+          <div class="pack__body">
+            <div class="pack__main">
+              <div id="inventory-list" class="inventory"></div>
+              <h3 class="pack__sub">Armas <small>no ocupan hueco</small></h3>
+              <div id="pack-weapons" class="pack__weapons"></div>
+            </div>
+            <aside class="pack__detail" id="pack-detail"></aside>
+          </div>
+          <p class="pack__foot"><kbd>I</kbd> o <kbd>Esc</kbd> cerrar · el juego sigue mientras miras</p>
+        </section>
+      </div>
 
       <div class="overlay" id="help-overlay" hidden>
         <section class="panel help" role="dialog" aria-labelledby="help-title">
@@ -115,6 +135,7 @@
               <h3><i data-icon="survive"></i>Sobrevivir</h3>
               <p><kbd>F</kbd> mantener junto a una fachada · registrar</p>
               <p><kbd>H</kbd> vendarte · <kbd>C</kbd> comer · <kbd>B</kbd> beber</p>
+              <p><kbd>I</kbd> o <kbd>Tab</kbd> abrir la mochila (8 huecos)</p>
               <p><kbd>G</kbd> fortificar un edificio vacío como refugio</p>
             </div>
             <div>

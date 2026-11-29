@@ -39,7 +39,7 @@ inspeccionar un edificio, `F3` datos técnicos (fps, chunks, GPU, posición), `F
 abajo a la izquierda salud, hambre y sed, cada una con la tecla que la arregla y cuántas
 unidades quedan (la tecla parpadea si el valor está bajo y tienes con qué); abajo en el
 centro el aviso de lo que puedes hacer aquí (con la tecla dibujada) y la barra de armas
-con su número; abajo a la derecha la mochila y el refugio; arriba a la derecha el minimapa
+con su número; abajo a la derecha el refugio y el botón de la mochila; arriba a la derecha el minimapa
 con su leyenda y la atribución. Lo técnico no se ve hasta `F3`.
 **Iconos**: de [game-icons.net](https://game-icons.net) (CC BY 3.0, hay que citarlos: van
 en la hoja `F1` y en el README). El paquete `@iconify-json/game-icons` trae más de 4.000;
@@ -335,8 +335,12 @@ cada uno cabe un montón de un solo objeto: 4 latas, 4 botellas, 4 vendas, 10 ch
 colgadas aparte y no ocupan hueco. `add()` mete lo que cabe y devuelve cuánto entró. Lo
 que no cabe al registrar **se queda en el edificio** (`leftovers` en `looting.ts`, se
 guarda en la partida): al volver con sitio, `F` lo recoge en 2 s. Lo que suelta un
-infectado y no cabe se pierde. En el HUD cada hueco es una casilla (las libres, con borde
-discontinuo); clic usa el objeto y dos clics derechos seguidos tiran todo ese objeto.
+infectado y no cabe se pierde. En el HUD la mochila es un **botón** abajo a la derecha
+(con los huecos ocupados, «6/8») que abre una **ventana** (también con `I` o `Tab`; se
+cierra con `Esc`, la ×, o clic fuera). La ventana tiene las 8 casillas (las libres con
+borde discontinuo), las armas, y a la derecha el detalle del objeto elegido: qué hace,
+cuánto ocupa, **Usar** y **Tirar** (este pide confirmación). El juego no se pausa con ella
+abierta. Los textos de cada objeto están en `ITEMS` (`items.ts`).
 
 **Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
 gastan munición. El ataque resuelve por cono, sin proyectiles.

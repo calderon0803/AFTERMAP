@@ -16,7 +16,7 @@
 
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
 import { stackOf } from '../game/inventory.ts';
-import { displayNameOf, WEAPONS } from '../game/items.ts';
+import { displayNameOf, ITEMS, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import { hydrateIcons, icon } from './icons.ts';
 
@@ -65,8 +65,6 @@ const LOG_SECONDS = 5;
 /** The performance readout changes every frame; refreshing it faster is unreadable anyway. */
 const STATS_INTERVAL = 0.25;
 
-/** Seconds a first right click on a backpack slot waits for the second that drops it. */
-const DROP_CONFIRM_SECONDS = 2;
 /** Below this a need (or health) is low enough to point at the key that fixes it. */
 const URGENT_RATIO = 0.35;
 
@@ -95,6 +93,7 @@ const write = (node: HTMLElement, key: string, value: string | boolean) => {
   if (key === 'textContent') node.textContent = String(value);
   else if (key === 'className') node.className = String(value);
   else if (key === 'hidden') node.hidden = Boolean(value);
+  else if (key === 'title') node.title = String(value);
   else node.style.setProperty(key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), String(value));
 };
 const setText = (node: HTMLElement, text: string): void => write(node, 'textContent', text);
@@ -141,6 +140,13 @@ export const createHud = () => {
     weaponSlots: byId('weapon-slots'),
     inventory: byId('inventory-list'),
     packCount: byId('pack-count'),
+    packCountWindow: byId('pack-count-window'),
+    pack: byId('pack-overlay'),
+    packButton: byId('pack-button'),
+    packClose: byId('pack-close'),
+    packWeapons: byId('pack-weapons'),
+    packDetail: byId('pack-detail'),
+    shelterChip: byId('shelter-chip'),
     prompt: byId('prompt'),
     lootPanel: byId('loot-panel'),
     lootLabel: byId('loot-label'),
@@ -170,34 +176,135 @@ export const createHud = () => {
     nodes.help.hidden = true;
   });
 
-  // Backpack slots: click uses, right click twice (within a couple of
-  // seconds) drops the whole item, so one slip of the finger loses nothing.
+  // Backpack window: a click selects a slot, the detail pane acts on it.
   let onItemAction: (action: 'use' | 'drop', id: string) => void = () => {};
-  let dropArmed: { id: string; until: number } | null = null;
-  const slotOf = (event: Event): HTMLElement | null =>
-    (event.target as Element | null)?.closest<HTMLElement>('.item[data-id]') ?? null;
-  nodes.inventory.addEventListener('click', (event) => {
-    const slot = slotOf(event);
-    if (slot?.dataset.id) onItemAction('use', slot.dataset.id);
-  });
-  nodes.inventory.addEventListener('contextmenu', (event) => {
-    event.preventDefault();
-    const slot = slotOf(event);
-    const id = slot?.dataset.id;
-    if (!slot || !id) return;
-    const now = performance.now() / 1000;
-    if (dropArmed && dropArmed.id === id && now < dropArmed.until) {
-      dropArmed = null;
-      onItemAction('drop', id);
+  let selectedId: string | null = null;
+  let dropArmed = false;
+  /** The last data seen, so a click can redraw the window without waiting a frame. */
+  let lastData: HudData | null = null;
+
+  const renderDetail = (): void => {
+    const data = lastData;
+    const entry = data && selectedId ? data.items.find((item) => item.id === selectedId) : null;
+    if (!data || !entry) {
+      selectedId = null;
+      const empty = document.createElement('p');
+      empty.className = 'pack__empty';
+      empty.textContent = data && data.items.length > 0
+        ? 'Elige un objeto para ver qué hace.'
+        : 'La mochila está vacía. Registra edificios (F) para llenarla.';
+      nodes.packDetail.replaceChildren(empty);
       return;
     }
-    dropArmed = { id, until: now + DROP_CONFIRM_SECONDS };
-    for (const other of nodes.inventory.querySelectorAll('.item--armed')) other.classList.remove('item--armed');
-    for (const same of nodes.inventory.querySelectorAll<HTMLElement>(`.item[data-id="${id}"]`)) same.classList.add('item--armed');
-    window.setTimeout(() => {
-      if (dropArmed?.id === id && performance.now() / 1000 >= dropArmed.until) dropArmed = null;
-      for (const same of nodes.inventory.querySelectorAll(`.item[data-id="${id}"]`)) same.classList.remove('item--armed');
-    }, DROP_CONFIRM_SECONDS * 1000);
+    const item = ITEMS[entry.id];
+    const stack = stackOf(entry.id);
+    const title = document.createElement('h3');
+    title.append(icon(entry.id, 'icon pack__detail-icon'), document.createTextNode(displayNameOf(entry.id)));
+    const amount = document.createElement('p');
+    amount.className = 'pack__amount';
+    const slots = Math.ceil(entry.count / stack);
+    amount.textContent = `×${entry.count} · ${stack} por hueco · ocupa ${slots} ${slots === 1 ? 'hueco' : 'huecos'}`;
+    const description = document.createElement('p');
+    description.className = 'pack__description';
+    description.textContent = item?.description ?? '';
+    const actions = document.createElement('div');
+    actions.className = 'pack__actions';
+    if (item?.use) {
+      const use = document.createElement('button');
+      use.type = 'button';
+      use.className = 'button';
+      use.dataset.action = 'use';
+      use.append(document.createTextNode('Usar'), keycap(item.use));
+      actions.append(use);
+    }
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = `button button--danger${dropArmed ? ' is-armed' : ''}`;
+    drop.dataset.action = 'drop';
+    drop.textContent = dropArmed ? `¿Seguro? Tirar ×${entry.count}` : 'Tirar';
+    actions.append(drop);
+    nodes.packDetail.replaceChildren(title, amount, description, actions);
+  };
+
+  const renderWindow = (): void => {
+    const data = lastData;
+    if (!data) return;
+    const { used, slots } = data.backpack;
+    for (const count of [nodes.packCount, nodes.packCountWindow]) {
+      setText(count, `${used}/${slots}`);
+      write(count, 'className', `pack__count${used >= slots ? ' pack__count--full' : ''}`);
+    }
+
+    // One tile per slot: an item fills as many slots as it has stacks, and
+    // the free ones stay visible so the limit can be seen.
+    const tiles: HTMLElement[] = [];
+    for (const entry of data.items) {
+      const stack = stackOf(entry.id);
+      for (let left = entry.count; left > 0; left -= stack) {
+        const amount = Math.min(stack, left);
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = `item${amount === stack ? ' item--full' : ''}${entry.id === selectedId ? ' item--selected' : ''}`;
+        tile.dataset.id = entry.id;
+        tile.title = displayNameOf(entry.id);
+        const count = document.createElement('b');
+        count.textContent = String(amount);
+        tile.append(icon(entry.id, 'icon item__icon'), count);
+        tiles.push(tile);
+      }
+    }
+    for (let free = tiles.length; free < slots; free += 1) {
+      const tile = document.createElement('div');
+      tile.className = 'item item--free';
+      tiles.push(tile);
+    }
+    nodes.inventory.replaceChildren(...tiles);
+
+    nodes.packWeapons.replaceChildren(
+      ...data.weapons.map((id: string, index: number) => {
+        const row = document.createElement('div');
+        row.className = `pack__weapon${id === data.weaponId ? ' pack__weapon--active' : ''}`;
+        const name = document.createElement('span');
+        name.textContent = WEAPONS[id].name;
+        row.append(keycap(String(index + 1)), icon(id, 'icon pack__weapon-icon'), name);
+        return row;
+      }),
+    );
+    renderDetail();
+  };
+
+  const setBackpackOpen = (open: boolean): void => {
+    nodes.pack.hidden = !open;
+    dropArmed = false;
+    if (open) renderWindow();
+  };
+
+  nodes.packButton.addEventListener('click', () => setBackpackOpen(nodes.pack.hidden !== false));
+  nodes.packClose.addEventListener('click', () => setBackpackOpen(false));
+  nodes.pack.addEventListener('click', (event) => {
+    // A click on the dimmed backdrop closes, like any game window.
+    if (event.target === nodes.pack) setBackpackOpen(false);
+  });
+  nodes.inventory.addEventListener('click', (event) => {
+    const tile = (event.target as Element | null)?.closest<HTMLElement>('.item[data-id]');
+    if (!tile?.dataset.id) return;
+    selectedId = tile.dataset.id;
+    dropArmed = false;
+    renderWindow();
+  });
+  nodes.packDetail.addEventListener('click', (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLElement>('button[data-action]');
+    if (!button || !selectedId) return;
+    if (button.dataset.action === 'use') {
+      onItemAction('use', selectedId);
+    } else if (!dropArmed) {
+      // Dropping loses the whole item: the button asks once more.
+      dropArmed = true;
+      renderDetail();
+    } else {
+      dropArmed = false;
+      onItemAction('drop', selectedId);
+    }
   });
 
   let log: { text: string, tone: string, until: number }[] = [];
@@ -271,6 +378,12 @@ export const createHud = () => {
 
     isHelpOpen: (): boolean => !nodes.help.hidden,
 
+    /**
+     * Opens or closes the backpack window (I, Tab, or its button).
+     * @param [open] forces a state instead of toggling
+     */
+    toggleBackpack: (open?: boolean): void => setBackpackOpen(open === undefined ? nodes.pack.hidden !== false : open),
+
     update: (data: HudData): void => {
       // The technical readout costs DOM writes: none while it is hidden.
       if (!nodes.debugPanel.hidden && data.now - lastStatsAt >= STATS_INTERVAL) {
@@ -319,9 +432,17 @@ export const createHud = () => {
       setText(
         nodes.shelter,
         data.shelter
-          ? // Distance first: a long building name must not push it out of view.
-            `${data.shelter.distance < 10 ? 'Estás en él' : `A ${Math.round(data.shelter.distance)} m`} · ${data.shelter.label}`
-          : `Ninguno. Vacía un edificio y pulsa G junto a él (${SHELTER.SCRAP_COST} chatarra).`,
+          ? data.shelter.distance < 10
+            ? 'En tu refugio'
+            : `Refugio a ${Math.round(data.shelter.distance)} m`
+          : 'Sin refugio',
+      );
+      write(
+        nodes.shelterChip,
+        'title',
+        data.shelter
+          ? data.shelter.label
+          : `Vacía un edificio registrándolo y pulsa G junto a él (${SHELTER.SCRAP_COST} chatarra)`,
       );
 
       // Each need next to the key that fixes it, with what is left of the item.
@@ -368,35 +489,14 @@ export const createHud = () => {
         );
       }
 
-      if (data.inventoryVersion !== inventoryVersion) {
+      lastData = data;
+      if (data.inventoryVersion !== inventoryVersion || data.weaponChanged) {
         inventoryVersion = data.inventoryVersion;
         const { used, slots } = data.backpack;
         setText(nodes.packCount, `${used}/${slots}`);
         write(nodes.packCount, 'className', `pack__count${used >= slots ? ' pack__count--full' : ''}`);
-
-        // One tile per slot: an item fills as many slots as it has stacks,
-        // and the free ones stay visible so the limit can be seen.
-        const tiles: HTMLElement[] = [];
-        for (const entry of data.items) {
-          const stack = stackOf(entry.id);
-          for (let left = entry.count; left > 0; left -= stack) {
-            const amount = Math.min(stack, left);
-            const tile = document.createElement('div');
-            tile.className = `item${amount === stack ? ' item--full' : ''}`;
-            tile.dataset.id = entry.id;
-            tile.title = `${displayNameOf(entry.id)} · ${amount} de ${stack} por hueco`;
-            const count = document.createElement('b');
-            count.textContent = String(amount);
-            tile.append(icon(entry.id, 'icon item__icon'), count);
-            tiles.push(tile);
-          }
-        }
-        for (let free = tiles.length; free < slots; free += 1) {
-          const tile = document.createElement('div');
-          tile.className = 'item item--free';
-          tiles.push(tile);
-        }
-        nodes.inventory.replaceChildren(...tiles);
+        // The window is only built while it is open.
+        if (!nodes.pack.hidden) renderWindow();
       }
 
       if (data.prompt) {

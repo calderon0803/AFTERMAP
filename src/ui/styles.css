@@ -512,18 +512,62 @@ kbd {
 
 /* ------------------------------------------------------------ backpack */
 
-.panel--pack {
+.bottom-right {
   grid-column: 3;
   grid-row: 3;
   align-self: end;
   justify-self: end;
-  width: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
 }
 
-.inventory {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 5px;
+.shelter-chip {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.shelter-chip .icon {
+  color: var(--ui-home);
+}
+
+/* The button that opens the backpack, like any game's bag icon. */
+.pack-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: var(--ui-bg);
+  backdrop-filter: blur(6px);
+  color: var(--ui-text);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.pack-button:hover {
+  border-color: var(--ui-accent);
+}
+
+.pack-button__icon {
+  width: 26px;
+  height: 26px;
+  color: var(--ui-accent);
+}
+
+.pack-button__label {
+  font-weight: 600;
 }
 
 .pack__count {
@@ -531,22 +575,166 @@ kbd {
   color: var(--ui-muted);
   letter-spacing: 0;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .pack__count--full {
   color: var(--ui-danger);
 }
 
-.pack__hint {
-  margin: 6px 0 0;
-  font-size: 10px;
+/* The window: slots and weapons on the left, the chosen item on the right. */
+.overlay--pack {
+  background: rgba(8, 9, 9, 0.35);
+}
+
+.pack {
+  width: min(600px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px 18px;
+}
+
+.pack__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.pack__header h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.pack__close {
+  background: none;
+  border: 0;
+  color: var(--ui-muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pack__close:hover {
+  color: var(--ui-text);
+}
+
+.pack__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 16px;
+}
+
+.inventory {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.pack__sub {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--ui-accent);
+}
+
+.pack__sub small {
+  color: var(--ui-muted);
+  font-weight: 400;
+}
+
+.pack__weapons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pack__weapon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: var(--ui-muted);
 }
 
-.inventory .muted {
-  grid-column: 1 / -1;
-  color: var(--ui-muted);
+.pack__weapon-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.pack__weapon--active {
+  color: var(--ui-text);
+}
+
+.pack__weapon--active kbd {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.pack__detail {
+  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: rgba(214, 206, 185, 0.04);
+}
+
+.pack__detail h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.pack__detail-icon {
+  width: 34px;
+  height: 34px;
+  color: var(--ui-accent);
+}
+
+.pack__amount {
+  margin: 0 0 8px;
   font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.pack__description,
+.pack__empty {
+  margin: 0;
+  color: var(--ui-text);
+}
+
+.pack__empty {
+  color: var(--ui-muted);
+}
+
+.pack__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.pack__actions .button {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+}
+
+.button--danger {
+  border-color: rgba(198, 72, 58, 0.6);
+  background: rgba(198, 72, 58, 0.12);
+}
+
+.button--danger:hover,
+.button--danger.is-armed {
+  background: rgba(198, 72, 58, 0.35);
+}
+
+.pack__foot {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: var(--ui-muted);
 }
 
 /* A backpack slot: the item's icon, and how many of it in the corner. */
@@ -555,9 +743,12 @@ kbd {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
+  padding: 0;
   border: 1px solid var(--ui-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: rgba(214, 206, 185, 0.06);
+  color: inherit;
+  font: inherit;
   cursor: pointer;
   user-select: none;
 }
@@ -566,43 +757,33 @@ kbd {
   border-color: rgba(214, 206, 185, 0.45);
 }
 
+.item--selected {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 1px var(--ui-accent) inset;
+}
+
 .item--free {
   border-style: dashed;
   background: none;
   cursor: default;
 }
 
-.item--armed {
-  border-color: var(--ui-danger);
-  background: rgba(198, 72, 58, 0.22);
-}
-
 .item__icon {
-  width: 26px;
-  height: 26px;
+  width: 38px;
+  height: 38px;
   color: var(--ui-text);
 }
 
 .item b {
   position: absolute;
-  right: 4px;
-  bottom: 1px;
-  font-size: 11px;
+  right: 6px;
+  bottom: 3px;
+  font-size: 12px;
   color: var(--ui-accent);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
 .item--full b {
-  color: var(--ui-text);
-}
-
-.pack__shelter {
-  margin-top: 10px !important;
-}
-
-.shelter {
-  margin: 0;
-  font-size: 12px;
   color: var(--ui-text);
 }
 
@@ -718,8 +899,17 @@ kbd {
   .minimap__legend,
   .attribution,
   .hint,
-  .panel--pack {
+  .shelter-chip,
+  .pack-button__label {
     display: none;
+  }
+
+  .bottom-right {
+    grid-column: 2;
+  }
+
+  .pack__body {
+    grid-template-columns: 1fr;
   }
 }
 

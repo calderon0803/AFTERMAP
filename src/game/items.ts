@@ -8,15 +8,16 @@
 /** Everything that can end up in the backpack. */
 import type { LOOT } from '../config/game.config.ts';
 
-export type Item = { name: string; short: string };
+/** `use` is the key that uses it, for items that can be used on the spot. */
+export type Item = { name: string; short: string; description: string; use?: string };
 
 export const ITEMS: Record<string, Item> = {
-  food: { name: 'Comida', short: 'COM' },
-  water: { name: 'Agua', short: 'AGU' },
-  bandage: { name: 'Vendas', short: 'VEN' },
-  scrap: { name: 'Chatarra', short: 'CHA' },
-  fuel: { name: 'Combustible', short: 'CMB' },
-  ammo: { name: 'Munición', short: 'MUN' },
+  food: { name: 'Comida', short: 'COM', description: 'Quita el hambre. Sin comer no recuperas salud.', use: 'C' },
+  water: { name: 'Agua', short: 'AGU', description: 'Quita la sed. Correr da más sed.', use: 'B' },
+  bandage: { name: 'Vendas', short: 'VEN', description: 'Cura 32 puntos de salud.', use: 'H' },
+  scrap: { name: 'Chatarra', short: 'CHA', description: 'Con 5 fortificas un edificio vacío como refugio (G).' },
+  fuel: { name: 'Combustible', short: 'CMB', description: 'Todavía no tiene uso. Ocupa sitio.' },
+  ammo: { name: 'Munición', short: 'MUN', description: 'La gastan la pistola, la escopeta (2 por disparo) y el rifle.' },
 };
 
 /**

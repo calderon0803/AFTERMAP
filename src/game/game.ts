@@ -200,6 +200,11 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       renderer.shadowMap.needsUpdate = true;
     },
     onToggleHelp: (open) => hud.toggleHelp(open),
+    onToggleBackpack: () => hud.toggleBackpack(),
+    onEscape: () => {
+      hud.toggleHelp(false);
+      hud.toggleBackpack(false);
+    },
     onSelectWeapon: (slot) => inventory.selectSlot(slot),
     onCycleWeapon: (step) => inventory.cycleWeapon(step),
     onUseBandage: () => useItem('bandage'),
