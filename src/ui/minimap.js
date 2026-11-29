@@ -12,8 +12,10 @@ const REDRAW_INTERVAL = 0.2;
 /**
  * @param {HTMLCanvasElement} canvas
  * @param {number} chunkSize
+ * @param {{ outers: number[][], inners: number[][] } | null} [boundary] the world's border
  */
-export const createMinimap = (canvas, chunkSize) => {
+export const createMinimap = (canvas, chunkSize, boundary = null) => {
+  const borderRings = boundary ? [...boundary.outers, ...boundary.inners] : [];
   const context = canvas.getContext('2d');
   const size = canvas.width;
   const scale = size / (RANGE * 2);
@@ -59,6 +61,25 @@ export const createMinimap = (canvas, chunkSize) => {
         if (x + width < 0 || y + height < 0 || x > size || y > size) continue;
         context.fillRect(x, y, Math.max(width, 1), Math.max(height, 1));
       }
+    }
+
+    // The world's border (the coast, mostly): where the map ends.
+    if (borderRings.length > 0) {
+      context.strokeStyle = 'rgba(127, 160, 190, 0.85)';
+      context.lineWidth = 1.5;
+      context.beginPath();
+      const reach = RANGE * 1.5;
+      for (const ring of borderRings) {
+        const count = ring.length / 2;
+        for (let i = 0, j = count - 1; i < count; j = i, i += 1) {
+          // Only the edges near the player; the whole outline has thousands.
+          if (Math.abs(ring[i * 2] - player.x) > reach && Math.abs(ring[j * 2] - player.x) > reach) continue;
+          if (Math.abs(ring[i * 2 + 1] - player.z) > reach && Math.abs(ring[j * 2 + 1] - player.z) > reach) continue;
+          context.moveTo(toScreenX(ring[j * 2]), toScreenY(ring[j * 2 + 1]));
+          context.lineTo(toScreenX(ring[i * 2]), toScreenY(ring[i * 2 + 1]));
+        }
+      }
+      context.stroke();
     }
 
     // The horde: one dot each, so the player can read where the pressure is.

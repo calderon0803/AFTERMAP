@@ -6,6 +6,9 @@ a partir de datos geográficos, cámara isométrica, infectados y saqueo de edif
 **Sin instalación de cliente**: se ejecuta en el navegador, que necesita la **aceleración
 por hardware activada** (sin ella va por debajo de 30 fps; el HUD lo indica en la fila GPU).
 
+El mundo es **Cantabria entera**, limitada a su frontera: 109.177 edificios reales de
+OpenStreetMap en 82.763 chunks que se cargan según te mueves.
+
 > ¿Retomas el proyecto sin contexto? Empieza por **[HANDOFF.md](HANDOFF.md)**: qué hay,
 > por qué está así, las trampas que ya costaron caras y qué viene después.
 
@@ -13,9 +16,11 @@ por hardware activada** (sin ella va por debajo de 30 fps; el HUD lo indica en l
 
 ```bash
 npm install
-npm run world:demo   # genera el mundo (obligatorio la primera vez)
-npm run dev          # http://localhost:5173
+npm run world:cantabria   # genera el mundo: Cantabria (obligatorio la primera vez, ~30 s)
+npm run dev               # http://localhost:5173
 ```
+
+Sin red, `npm run world:demo` genera una ciudad sintética en un segundo.
 
 El juego **no arranca sin mundo**: `public/world/` no está versionado porque es salida
 generada. Si falta, la pantalla de carga lo dice.
@@ -75,17 +80,20 @@ en [docs/01-decision-tecnologica.md](docs/01-decision-tecnologica.md).
 ## El mundo
 
 El pipeline convierte cartografía en geometría de juego **antes** de ejecutar nada en el
-navegador. Tres fuentes, una única salida:
+navegador. Varias fuentes, una única salida:
 
 ```bash
+npm run world:cantabria                               # extracto regional de Geofabrik: Cantabria
 npm run world:demo                                    # ciudad sintética determinista
 npm run world:osm                                     # descarga de Overpass (OpenStreetMap)
 npm run world:file -- --input data/raw/ciudad.json    # JSON de Overpass ya descargado
 ```
 
-La zona, el origen geográfico, el tamaño de chunk y el agua (río o costa) se configuran en
-[config/world.config.json](config/world.config.json). Por defecto, Torrelavega con el
-cauce atravesando la ciudad.
+El mundo del juego es Cantabria ([config/cantabria.config.json](config/cantabria.config.json)):
+el extracto `.osm.pbf` de Geofabrik se lee con un lector propio, y la frontera
+administrativa de la región, sacada del propio extracto, recorta el mundo: nada existe
+fuera de ella y el jugador no puede cruzarla. Las otras fuentes usan
+[config/world.config.json](config/world.config.json) (Torrelavega, con su río).
 
 > La ciudad sintética existe porque un proxy corporativo, un límite de uso de Overpass o un
 > portátil sin red no deben impedir que el juego arranque. Produce **las mismas entidades**

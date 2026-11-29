@@ -1,0 +1,409 @@
+/**
+ * OpenStreetMap PBF reader for the world pipeline. Node only, no dependencies.
+ *
+ * A regional extract (Geofabrik) is millions of nodes, most of which the game
+ * never needs (contour points of fields, untagged vertices of paths nobody
+ * kept). Holding them all as objects would take gigabytes, so the file is
+ * read in three passes, in the order PBF guarantees inside a sorted extract
+ * (nodes, then ways, then relations), each pass keeping only what the next
+ * one needs:
+ *
+ *   1. relations: the wanted ones, and the ids of their member ways
+ *   2. ways: the wanted ones plus those members, and the ids of their nodes
+ *   3. nodes: coordinates of exactly those ids
+ *
+ * The result is handed out as Overpass-like elements (`out geom`: ways and
+ * relation members carry their coordinates), so osm-to-features.js works on
+ * either source unchanged.
+ *
+ * Format: https://wiki.openstreetmap.org/wiki/PBF_Format
+ */
+
+import { readFile } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
+
+const textDecoder = new TextDecoder();
+
+// ------------------------------------------------------------------ protobuf
+
+/**
+ * Minimal protobuf cursor over a byte range.
+ * @param {Uint8Array} bytes
+ * @param {number} [start]
+ * @param {number} [end]
+ */
+const reader = (bytes, start = 0, end = bytes.length) => ({ bytes, pos: start, end });
+
+/** Unsigned varint as a Number: exact up to 2^53, plenty for OSM ids. */
+const varint = (r) => {
+  let result = 0;
+  let scale = 1;
+  let byte;
+  do {
+    byte = r.bytes[r.pos++];
+    result += (byte & 0x7f) * scale;
+    scale *= 128;
+  } while (byte & 0x80);
+  return result;
+};
+
+/** int64 written as a plain varint: negatives take ten bytes and wrap around 2^64. */
+const int64 = (r) => {
+  const value = varint(r);
+  return value >= 2 ** 63 ? value - 2 ** 64 : value;
+};
+
+const zigzag = (value) => (value % 2 === 0 ? value / 2 : -(value + 1) / 2);
+const sint = (r) => zigzag(varint(r));
+
+/** Skips a field of the given wire type. */
+const skip = (r, wire) => {
+  if (wire === 0) varint(r);
+  else if (wire === 1) r.pos += 8;
+  else if (wire === 2) {
+    // Two statements on purpose: `r.pos += varint(r)` reads r.pos before
+    // varint() advances it past the length bytes.
+    const length = varint(r);
+    r.pos += length;
+  }
+  else if (wire === 5) r.pos += 4;
+  else throw new Error(`Tipo de campo protobuf no soportado: ${wire}`);
+};
+
+/**
+ * Iterates the fields of a message: calls `visit(field, wire, r)` with the
+ * cursor at the value; `visit` must consume it (or return false to skip it).
+ */
+const fields = (r, visit) => {
+  while (r.pos < r.end) {
+    const key = varint(r);
+    const field = Math.floor(key / 8);
+    const wire = key & 7;
+    if (visit(field, wire, r) === false) skip(r, wire);
+  }
+};
+
+/** Cursor over a length-delimited value; advances the parent past it. */
+const sub = (r) => {
+  const length = varint(r);
+  const child = reader(r.bytes, r.pos, r.pos + length);
+  r.pos += length;
+  return child;
+};
+
+/** Packed repeated varints. */
+const packed = (r, decode = varint) => {
+  const child = sub(r);
+  const values = [];
+  while (child.pos < child.end) values.push(decode(child));
+  return values;
+};
+
+// ----------------------------------------------------------------- file level
+
+/**
+ * Splits the file into its OSMData blobs (still compressed).
+ * @param {Uint8Array} file
+ * @returns {Uint8Array[]} Blob messages
+ */
+const dataBlobs = (file) => {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  const blobs = [];
+  let pos = 0;
+  while (pos < file.length) {
+    const headerLength = view.getUint32(pos);
+    pos += 4;
+    let type = '';
+    let dataSize = 0;
+    fields(reader(file, pos, pos + headerLength), (field, wire, r) => {
+      if (field === 1) {
+        const value = sub(r);
+        type = textDecoder.decode(value.bytes.subarray(value.pos, value.end));
+      } else if (field === 3) dataSize = varint(r);
+      else return false;
+      return true;
+    });
+    pos += headerLength;
+    if (type === 'OSMData' || type === '') blobs.push(file.subarray(pos, pos + dataSize));
+    pos += dataSize;
+  }
+  return blobs;
+};
+
+/**
+ * Decompresses a Blob message.
+ * @param {Uint8Array} blob
+ * @returns {Uint8Array} PrimitiveBlock bytes
+ */
+const openBlob = (blob) => {
+  let raw = null;
+  let zlibData = null;
+  fields(reader(blob), (field, wire, r) => {
+    if (field === 1) raw = sub(r);
+    else if (field === 3) zlibData = sub(r);
+    else return false;
+    return true;
+  });
+  if (raw) return raw.bytes.subarray(raw.pos, raw.end);
+  if (zlibData) return inflateSync(zlibData.bytes.subarray(zlibData.pos, zlibData.end));
+  throw new Error('Bloque PBF con compresión no soportada (solo zlib o sin comprimir)');
+};
+
+/**
+ * Parses the frame of a PrimitiveBlock: string table, coordinate scaling and
+ * where each primitive group is. Groups are decoded lazily by the passes.
+ * @param {Uint8Array} bytes
+ */
+const openBlock = (bytes) => {
+  const strings = [];
+  const groups = [];
+  let granularity = 100;
+  let latOffset = 0;
+  let lonOffset = 0;
+  fields(reader(bytes), (field, wire, r) => {
+    if (field === 1) {
+      fields(sub(r), (f, w, s) => {
+        if (f !== 1) return false;
+        const value = sub(s);
+        strings.push(textDecoder.decode(value.bytes.subarray(value.pos, value.end)));
+        return true;
+      });
+    } else if (field === 2) groups.push(sub(r));
+    else if (field === 17) granularity = varint(r);
+    else if (field === 19) latOffset = int64(r);
+    else if (field === 20) lonOffset = int64(r);
+    else return false;
+    return true;
+  });
+  return { strings, groups, granularity, latOffset, lonOffset };
+};
+
+/** Tags from parallel key / value string-table indices. */
+const tagsOf = (strings, keys, values) => {
+  const tags = {};
+  for (let i = 0; i < keys.length; i += 1) tags[strings[keys[i]]] = strings[values[i]];
+  return tags;
+};
+
+/**
+ * Calls `visit(group field, cursor)` for every primitive of every group.
+ * Field numbers: 1 node, 2 dense nodes, 3 way, 4 relation.
+ */
+const forEachPrimitive = (block, visit) => {
+  for (const group of block.groups) {
+    const r = reader(group.bytes, group.pos, group.end);
+    fields(r, (field, wire, cursor) => {
+      if (wire !== 2) return false;
+      visit(field, sub(cursor));
+      return true;
+    });
+  }
+};
+
+// ------------------------------------------------------------------- passes
+
+/**
+ * @typedef {object} OsmExtract
+ * @property {() => Generator<any>} elements Overpass-like elements: ways and relations with geometry
+ * @property {(predicate: (tags: Record<string, string>) => boolean) => any[]} relationsWhere
+ *   kept relations matching a predicate, as elements with geometry
+ * @property {{ nodes: number, ways: number, relations: number, missingNodes: number }} stats
+ */
+
+/**
+ * @param {string} path .osm.pbf file
+ * @param {{ keepWay: (tags: Record<string, string>) => boolean, keepRelation: (tags: Record<string, string>) => boolean, log?: (message: string) => void }} options
+ * @returns {Promise<OsmExtract>}
+ */
+export const readOsmPbf = async (path, { keepWay, keepRelation, log = () => {} }) => {
+  const file = new Uint8Array(await readFile(path));
+  const blobs = dataBlobs(file);
+  log(`${blobs.length} bloques de datos`);
+
+  // Each pass inflates every block again: cheaper than keeping hundreds of MB
+  // of decompressed data around between passes.
+  const eachBlock = (visit) => {
+    for (const blob of blobs) visit(openBlock(openBlob(blob)));
+  };
+
+  // 1. Relations.
+  /** @type {Map<number, { id: number, tags: Record<string, string>, members: { type: string, ref: number, role: string }[] }>} */
+  const relations = new Map();
+  const memberWays = new Set();
+  const memberTypes = ['node', 'way', 'relation'];
+  eachBlock((block) => {
+    forEachPrimitive(block, (field, r) => {
+      if (field !== 4) return;
+      let id = 0;
+      let keys = [];
+      let values = [];
+      let roles = [];
+      let memberIds = [];
+      let types = [];
+      fields(r, (f, w, c) => {
+        if (f === 1) id = varint(c);
+        else if (f === 2) keys = packed(c);
+        else if (f === 3) values = packed(c);
+        else if (f === 8) roles = packed(c);
+        else if (f === 9) memberIds = packed(c, sint);
+        else if (f === 10) types = packed(c);
+        else return false;
+        return true;
+      });
+      const tags = tagsOf(block.strings, keys, values);
+      if (!keepRelation(tags)) return;
+      let ref = 0;
+      const members = memberIds.map((delta, i) => {
+        ref += delta;
+        const type = memberTypes[types[i]] ?? 'node';
+        if (type === 'way') memberWays.add(ref);
+        return { type, ref, role: block.strings[roles[i]] ?? '' };
+      });
+      relations.set(id, { id, tags, members });
+    });
+  });
+  log(`${relations.size} relaciones útiles, ${memberWays.size} vías miembro`);
+
+  // 2. Ways.
+  /** @type {Map<number, { tags: Record<string, string>, refs: number[], wanted: boolean }>} */
+  const ways = new Map();
+  // A plain array, not a Set: V8 caps a Set at ~16.7 million entries and a
+  // regional extract can get close. Sorted and deduplicated below.
+  const wantedNodes = [];
+  eachBlock((block) => {
+    forEachPrimitive(block, (field, r) => {
+      if (field !== 3) return;
+      let id = 0;
+      let keys = [];
+      let values = [];
+      let deltas = null;
+      fields(r, (f, w, c) => {
+        if (f === 1) id = varint(c);
+        else if (f === 2) keys = packed(c);
+        else if (f === 3) values = packed(c);
+        else if (f === 8) deltas = packed(c, sint);
+        else return false;
+        return true;
+      });
+      const tags = tagsOf(block.strings, keys, values);
+      const wanted = keepWay(tags);
+      if (!wanted && !memberWays.has(id)) return;
+      const refs = new Array(deltas?.length ?? 0);
+      let ref = 0;
+      for (let i = 0; i < refs.length; i += 1) {
+        ref += deltas[i];
+        refs[i] = ref;
+        wantedNodes.push(ref);
+      }
+      ways.set(id, { tags, refs, wanted });
+    });
+  });
+  // 3. Nodes: sorted unique ids and coordinates in typed arrays, looked up by
+  // binary search.
+  const sortedRefs = Float64Array.from(wantedNodes).sort();
+  wantedNodes.length = 0;
+  let unique = 0;
+  for (let i = 0; i < sortedRefs.length; i += 1) {
+    if (i === 0 || sortedRefs[i] !== sortedRefs[i - 1]) sortedRefs[unique++] = sortedRefs[i];
+  }
+  const nodeIds = sortedRefs.subarray(0, unique);
+  log(`${ways.size} vías, ${nodeIds.length} nodos que resolver`);
+  const nodeLat = new Float64Array(nodeIds.length).fill(Number.NaN);
+  const nodeLon = new Float64Array(nodeIds.length).fill(Number.NaN);
+  const indexOf = (id) => {
+    let low = 0;
+    let high = nodeIds.length - 1;
+    while (low <= high) {
+      const mid = (low + high) >>> 1;
+      const value = nodeIds[mid];
+      if (value === id) return mid;
+      if (value < id) low = mid + 1;
+      else high = mid - 1;
+    }
+    return -1;
+  };
+  let totalNodes = 0;
+  eachBlock((block) => {
+    const scale = 1e-9;
+    const toLat = (raw) => (block.latOffset + block.granularity * raw) * scale;
+    const toLon = (raw) => (block.lonOffset + block.granularity * raw) * scale;
+    const record = (id, lat, lon) => {
+      totalNodes += 1;
+      const index = indexOf(id);
+      if (index >= 0) {
+        nodeLat[index] = lat;
+        nodeLon[index] = lon;
+      }
+    };
+    forEachPrimitive(block, (field, r) => {
+      if (field === 2) {
+        let ids = [];
+        let lats = [];
+        let lons = [];
+        fields(r, (f, w, c) => {
+          if (f === 1) ids = packed(c, sint);
+          else if (f === 8) lats = packed(c, sint);
+          else if (f === 9) lons = packed(c, sint);
+          else return false;
+          return true;
+        });
+        let id = 0;
+        let lat = 0;
+        let lon = 0;
+        for (let i = 0; i < ids.length; i += 1) {
+          id += ids[i];
+          lat += lats[i];
+          lon += lons[i];
+          record(id, toLat(lat), toLon(lon));
+        }
+      } else if (field === 1) {
+        let id = 0;
+        let lat = 0;
+        let lon = 0;
+        fields(r, (f, w, c) => {
+          if (f === 1) id = sint(c);
+          else if (f === 8) lat = sint(c);
+          else if (f === 9) lon = sint(c);
+          else return false;
+          return true;
+        });
+        record(id, toLat(lat), toLon(lon));
+      }
+    });
+  });
+
+  let missingNodes = 0;
+  for (let i = 0; i < nodeLat.length; i += 1) if (Number.isNaN(nodeLat[i])) missingNodes += 1;
+  log(`${totalNodes} nodos leídos, ${missingNodes} referenciados fuera del extracto`);
+
+  /** Overpass `out geom` geometry: missing nodes become null, as Overpass does. */
+  const geometryOf = (refs) =>
+    refs.map((ref) => {
+      const index = indexOf(ref);
+      return index >= 0 && !Number.isNaN(nodeLat[index]) ? { lat: nodeLat[index], lon: nodeLon[index] } : null;
+    });
+
+  const relationElement = (relation) => ({
+    type: 'relation',
+    id: relation.id,
+    tags: relation.tags,
+    members: relation.members.map((member) => {
+      const way = member.type === 'way' ? ways.get(member.ref) : null;
+      return way ? { ...member, geometry: geometryOf(way.refs) } : { ...member };
+    }),
+  });
+
+  return {
+    stats: { nodes: totalNodes, ways: ways.size, relations: relations.size, missingNodes },
+
+    *elements() {
+      for (const [id, way] of ways) {
+        if (way.wanted) yield { type: 'way', id, tags: way.tags, geometry: geometryOf(way.refs) };
+      }
+      for (const relation of relations.values()) yield relationElement(relation);
+    },
+
+    relationsWhere: (predicate) =>
+      [...relations.values()].filter((relation) => predicate(relation.tags)).map(relationElement),
+  };
+};

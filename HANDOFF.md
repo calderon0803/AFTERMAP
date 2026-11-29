@@ -20,10 +20,11 @@ se guarda en el navegador. No hay multijugador.
 
 ```bash
 npm install
-npm run world:demo   # genera public/world/, obligatorio la primera vez
-npm run dev          # http://localhost:5173
+npm run world:cantabria   # el mundo del juego: toda Cantabria (descarga ~36 MB la 1.ª vez, ~30 s)
+npm run dev               # http://localhost:5173
 ```
 
+`npm run world:demo` genera en su lugar la ciudad sintética, sin red y en un segundo.
 `public/world/` **no está versionado**: es salida del pipeline y se regenera. Si falta,
 la pantalla de carga lo dice con el comando exacto.
 
@@ -61,12 +62,15 @@ colisionadores. No metas datos geográficos vivos en el runtime.
 ## 4. Mapa del código
 
 ```
-config/world.config.json   zona, origen geográfico, tamaño de chunk, río o costa
-tools/                     pipeline (Node, offline): Overpass | fichero | ciudad sintética
-public/world/              salida: manifest.json + chunks/<cx>_<cz>.bin  (generado)
+config/cantabria.config.json  el mundo del juego: extracto de Geofabrik y frontera de Cantabria
+config/world.config.json   Torrelavega: ciudad sintética y fuentes Overpass / fichero
+tools/                     pipeline (Node, offline): Geofabrik/PBF | Overpass | fichero | sintética
+data/raw/                  descargas (extracto .osm.pbf, JSON de Overpass), sin versionar
+public/world/              salida: manifest.json + regions/<rx>_<rz>.pack  (generado)
 src/
   config/game.config.js    TODAS las constantes de ajuste (streaming, cámara, zombis, saqueo…)
-  shared/                  proyección y direccionamiento de chunks (lo usan pipeline y cliente)
+  shared/                  proyección, chunks, formato de chunk y de región, índice de
+                           polígono (lo usan pipeline y cliente)
   engine/                  renderer, cámara isométrica, bucle de paso fijo, entrada
   world/                   streaming de chunks, worker de geometría, materiales, paleta
   physics/                 mundo Rapier y controlador de personaje
@@ -132,6 +136,19 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    `initPhysics()` acepta cuál cargar. **Los dos van fijados a la misma versión exacta**:
    si actualizas uno, actualiza el otro, o las pruebas en Node dejarán de representar
    lo que corre en el navegador.
+8. **Precisión lejos del origen: la física usa origen flotante.** Cantabria llega a 75 km
+   del origen (Torrelavega) y Rapier trabaja en float32, cuya resolución allí es de ~8 mm:
+   cada paso de 7 cm se redondeaba a esa rejilla y la velocidad de andar variaba hasta un
+   5 % según la dirección. Por eso el espacio físico se centra en un origen móvil cerca del
+   jugador (`physics.rebase`, cada 1 km), los trimeshes de chunk llevan vértices relativos
+   a su esquina y todo lo de fuera de `src/physics/` habla en coordenadas del mundo. **Si
+   lanzas rayos o creas cuerpos, pasa por `physics.toLocal()` / `toWorld()`** (los zombis
+   lo hacen para su línea de visión). El render no lo necesita: Three multiplica matrices
+   en float64 y a la escala de la cámara el error queda por debajo del píxel.
+9. **`building:part` del catastro.** En España la importación del catastro mapea cada
+   bloque de plantas de un edificio como `building:part` encima de su contorno. Overpass
+   nunca los devolvía (la consulta pide `building`), pero el extracto PBF sí, y dibujarlos
+   duplicaba triángulos con parpadeo entre superficies. `isWantedWay` los deja fuera.
 
 ## 6. Cómo verificar cambios
 
@@ -148,6 +165,10 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
   { code: 'KeyW' }))`. Las acciones mantenidas tienen *latch* (`src/engine/input.js`):
   un `keydown` seguido de `keyup` sin frame en medio cuenta igualmente durante un tick,
   así que un toque instantáneo basta para probar saltos o ataques.
+- **Para ir a cualquier sitio de Cantabria**: `window.aftermap.debug.player.teleport({ x, z })`
+  con las coordenadas del mundo (este y sur en metros desde Torrelavega; `pos-geo` en el
+  HUD da la latitud y longitud). Un punto fuera de la frontera (el mar, una playa) devuelve
+  al jugador a su última posición válida.
 - **Para medir rendimiento**, envuelve los métodos de los objetos de `debug` con
   `performance.now()` (se llaman por propiedad, así que se pueden sustituir en caliente) y
   cuenta por paso de simulación, no por frame. El panel de navegador oculto de las
@@ -156,7 +177,12 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 
 ## 7. Qué hay implementado, con detalle
 
-**Mundo.** Pipeline en `tools/`: obtiene datos (Overpass, fichero o generador),
+**Mundo: Cantabria entera.** `npm run world:cantabria` descarga el extracto regional de
+Geofabrik (`data/raw/cantabria-latest.osm.pbf`, 36 MB) y lo lee con un lector PBF propio
+sin dependencias (`tools/lib/pbf-reader.js`, tres pasadas para no tener en memoria los
+nodos que nadie usa: 4,4 millones leídos en ~3 s). Resultado: **109.177 edificios,
+82.763 chunks en 393 regiones, 25 MB**, en ~30 s y menos de 1 GB de memoria. Pipeline en
+`tools/`: obtiene datos (Geofabrik/PBF, Overpass, fichero o generador),
 normaliza a edificios/viales/áreas, proyecta a plano local en metros, trocea en chunks
 de 256 m. Los viales se densifican y se cortan por chunk; las áreas se recortan contra
 los límites del chunk (Sutherland-Hodgman) para que el río no desaparezca al descargarse
@@ -164,19 +190,47 @@ un chunk. El generador sintético admite **costa** o **río** (`config/world.con
 Torrelavega usa río, con las calles paralelas al cauce suprimidas y las perpendiculares
 cruzándolo como puentes.
 
+**Frontera** (`tools/lib/boundary.js`, `config.boundary`). La de Cantabria sale de su
+relación administrativa en el propio extracto (349013: la costa, los islotes y el enclave
+de Villaverde). Solo existe lo que queda dentro: edificios por centroide, calles tramo a
+tramo; toda celda de tierra es un chunk, aunque esté vacía, y en las que cruza la frontera
+el suelo se recorta a la forma de la tierra (áreas `land`), así que la costa es costa y no
+una escalera de cuadrados. Fuera se ve un plano de mar oscuro que sigue al jugador. La
+frontera simplificada a 8 m va en el manifiesto: **el jugador no puede cruzarla** (se
+desliza por ella, `player.constrainTo`), los zombis tampoco y el minimapa la dibuja. El
+índice de polígono por bandas (`src/shared/polygon-index.js`) responde «¿dentro?» en
+microsegundos con un contorno de miles de vértices.
+
+**Formato en disco: paquetes de región** (`src/shared/region-pack.js`). 82.763 ficheros
+sueltos serían inmanejables, así que los chunks van en paquetes de 16×16 (4 km), con una
+tabla al principio y cada chunk comprimido en gzip (los servidores estáticos rara vez
+comprimen binarios; el navegador descomprime gzip de forma nativa). El juego lee la tabla
+con una petición HTTP Range de 2 KB y luego pide solo los bytes de cada chunk. El
+manifiesto ya no lista chunks: solo las regiones y la frontera (123 KB).
+
 **Formato de chunk** (`src/shared/chunk-codec.js`). Binario, compartido por el pipeline
 (codifica en Node) y el worker (decodifica). Coordenadas en **centímetros enteros
 relativos a la esquina del chunk**, como diferencias entre vértices consecutivos en
 *varint* zigzag; cadenas (ids, tipos, nombres) en una tabla sin repetir. Es **sin
 pérdida**: decodificado es idéntico al JSON, porque el pipeline ya redondea al centímetro.
-Torrelavega: 0,75 MB frente a 2,0 MB en JSON (0,45 frente a 0,62 MB con gzip). El hilo
-principal ya no interpreta nada: descarga los bytes y los **transfiere** al worker sin
-copiarlos. `--format json` sigue disponible para depurar el pipeline; el manifiesto dice
-qué formato tiene el mundo. Cambiar el formato exige subir `CHUNK_FORMAT_VERSION`, y el
+Torrelavega: 0,75 MB frente a 2,0 MB en JSON (0,45 frente a 0,62 MB con gzip).
+`--format json` sigue disponible para depurar el pipeline; el manifiesto dice qué formato
+tiene el mundo. Cambiar el formato exige subir `CHUNK_FORMAT_VERSION`, y el
 juego pide entonces regenerar el mundo.
 
-**Streaming.** Tres radios independientes: dibujo 3 chunks, colisión 1, memoria 5.
-La geometría se construye en *web workers* y se sube a GPU limitada por frame. Viales y
+**Streaming** (`src/world/chunk-manager.js`, `chunk-worker.js`). Tres radios
+independientes: dibujo 3 chunks, colisión 1, memoria 5. El **worker hace todo el camino**
+de un chunk: petición Range, gzip, decodificación y geometría; el hilo principal solo
+sube buffers terminados. La cola va por cercanía y, a igual distancia, primero lo que
+queda **por delante** del jugador; los vecinos contiguos de una fila viajan en **una sola
+petición** (hasta 6); lo que el jugador deja atrás sale de la cola y su petición se
+**cancela**; la subida a GPU tiene presupuesto de 3 ms por frame y los trimeshes de física
+van de uno en uno, el del chunk bajo el jugador primero. Medido: los 49 chunks del
+arranque llegan en ~25 peticiones; una ciudad nueva tras un teletransporte, en ~0,6 s;
+corriendo a 25 m/s no queda nunca un hueco alrededor, y a 84 m/s falta el chunk bajo los
+pies 3 frames de 291. `update()` cuesta 0,1 ms de mediana. (Antes había un fallo: si el
+jugador cambiaba de chunk antes de que se descargaran los encolados, esos se quedaban
+«en cola» para siempre.) Viales y
 áreas: una malla por chunk. Edificios: por **teselas de 64 m**, con el color en los
 vértices.
 

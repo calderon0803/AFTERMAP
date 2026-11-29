@@ -8,6 +8,7 @@
  */
 
 import { chunkIndexOf, chunkKey } from '../../src/shared/chunks.js';
+import { classifyCells, landPieces } from './boundary.js';
 
 const COORD_DECIMALS = 2;
 
@@ -160,14 +161,25 @@ const chunkAt = (chunks, cx, cz) => {
 
 /**
  * Turns features into chunks and a manifest.
+ *
+ * With a border (a region such as Cantabria), only what lies inside it is
+ * kept: buildings by centroid, roads segment by segment, areas only in chunks
+ * the land touches. Every land cell becomes a chunk, even with nothing on it,
+ * and the ground of the cells the border crosses is cut to the shape of the
+ * land (areas of kind 'land').
+ *
  * @param {{ buildings: any[], roads: any[], areas: any[] }} features
  * @param {import('../../src/shared/projection.js').Projector} projector
  * @param {object} config world.config.json
+ * @param {import('./boundary.js').Boundary | null} [boundary]
  * @returns {{ chunks: Map<string, any>, bounds: object, stats: object }}
  */
-export const chunkFeatures = (features, projector, config) => {
+export const chunkFeatures = (features, projector, config, boundary = null) => {
   const { chunkSize } = config;
   const chunks = new Map();
+  const inWorld = boundary ? (x, z) => boundary.index.contains(x, z) : () => true;
+  const cells = boundary ? classifyCells(boundary, chunkSize) : null;
+  const dropped = { buildings: 0, roadSegments: 0 };
   const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
 
   const growBounds = (flat) => {
@@ -186,6 +198,10 @@ export const chunkFeatures = (features, projector, config) => {
     growBounds(outer);
 
     const [cx, cz] = ringCentroid(outer);
+    if (!inWorld(cx, cz)) {
+      dropped.buildings += 1;
+      continue;
+    }
     chunkAt(chunks, chunkIndexOf(cx, chunkSize), chunkIndexOf(cz, chunkSize)).buildings.push({
       id: building.id,
       kind: building.kind,
@@ -224,6 +240,14 @@ export const chunkFeatures = (features, projector, config) => {
     for (let i = 0; i + 3 < flat.length; i += 2) {
       const midX = (flat[i] + flat[i + 2]) / 2;
       const midZ = (flat[i + 1] + flat[i + 3]) / 2;
+      if (!inWorld(midX, midZ)) {
+        // A road leaving the region: cut it at the border.
+        dropped.roadSegments += 1;
+        flushRun();
+        runChunk = null;
+        run = null;
+        continue;
+      }
       const target = [chunkIndexOf(midX, chunkSize), chunkIndexOf(midZ, chunkSize)];
 
       if (!runChunk || target[0] !== runChunk[0] || target[1] !== runChunk[1]) {
@@ -261,21 +285,49 @@ export const chunkFeatures = (features, projector, config) => {
           maxX: (cx + 1) * chunkSize,
           maxZ: (cz + 1) * chunkSize,
         });
-        if (piece.length >= 6) {
+        if (piece.length >= 6 && (!cells || cells.has(`${cx}_${cz}`))) {
           chunkAt(chunks, cx, cz).areas.push({ id: area.id, kind: area.kind, ring: piece });
         }
       }
     }
   }
 
+  // ------------------------------------------------------------- the land
+  if (boundary) {
+    const land = landPieces(boundary, cells, chunkSize, clipRingToRect);
+    for (const [key, state] of cells) {
+      const [cx, cz] = key.split('_').map(Number);
+      const pieces = land.get(key);
+      // A border cell the outline only grazes has no land worth a chunk.
+      if (state === 'border' && !pieces && !chunks.has(key)) continue;
+      const chunk = chunkAt(chunks, cx, cz);
+      // Drawn first, as the ground; the geometry builder replaces the square
+      // ground of the chunk with these.
+      if (state === 'border' && pieces) {
+        chunk.areas.unshift(...pieces.map((ring, index) => ({ id: `land-${key}-${index}`, kind: 'land', ring })));
+      }
+    }
+    // Features never create chunks outside the land, but cells are computed
+    // from the outline, so make sure nothing slipped through.
+    for (const key of [...chunks.keys()]) if (!cells.has(key)) chunks.delete(key);
+  }
+
+  let buildingCount = 0;
+  let roadCount = 0;
+  for (const chunk of chunks.values()) {
+    buildingCount += chunk.buildings.length;
+    roadCount += chunk.roads.length;
+  }
+
   const stats = {
-    buildings: features.buildings.length,
-    roads: features.roads.length,
+    buildings: boundary ? buildingCount : features.buildings.length,
+    roads: boundary ? roadCount : features.roads.length,
     areas: features.areas.length,
     chunks: chunks.size,
+    ...(boundary ? { outsideBorder: dropped } : {}),
   };
 
   return { chunks, bounds, stats };
 };
 
-export { ringCentroid };
+export { clipRingToRect, ringCentroid };

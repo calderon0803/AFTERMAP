@@ -11,12 +11,25 @@ export const STREAMING = {
   UNLOAD_RADIUS: 5,
   /** Chunks with physics colliders. Physics cost must not grow with the world. */
   PHYSICS_RADIUS: 1,
-  /** Parallel chunk downloads. */
-  MAX_CONCURRENT_FETCHES: 4,
-  /** Chunk meshes uploaded to the GPU per frame, to avoid hitches. */
-  MAX_UPLOADS_PER_FRAME: 1,
-  /** Web workers that turn chunk data into geometry. */
-  WORKER_COUNT: 2,
+  /** Chunks requested and not yet built, all workers together. */
+  MAX_CHUNKS_IN_FLIGHT: 12,
+  /**
+   * Neighbours in the same row of a region pack sit next to each other in the
+   * file: up to this many travel in one HTTP request.
+   */
+  MAX_CHUNKS_PER_REQUEST: 6,
+  /** Milliseconds per frame for GPU uploads; at least one chunk always goes. */
+  UPLOAD_BUDGET_MS: 3,
+  /** Physics trimeshes built per frame: each one costs a millisecond or two. */
+  MAX_PHYSICS_ADDS_PER_FRAME: 1,
+  /** Web workers that fetch, inflate and build chunks: cores minus two, within these bounds. */
+  MIN_WORKERS: 2,
+  MAX_WORKERS: 4,
+  /**
+   * How much the walking direction weighs when ordering downloads: chunks ahead
+   * of the player come before the ones behind at the same distance.
+   */
+  AHEAD_BIAS: 0.4,
 };
 
 /** Isometric camera. */

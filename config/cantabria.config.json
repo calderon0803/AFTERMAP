@@ -1,0 +1,37 @@
+{
+  "name": "Cantabria",
+  "attribution": "© OpenStreetMap contributors (ODbL)",
+  "origin": {
+    "lat": 43.3492,
+    "lon": -4.0467
+  },
+  "chunkSize": 256,
+  "outputDir": "public/world",
+  "geofabrik": {
+    "url": "https://download.geofabrik.de/europe/spain/cantabria-latest.osm.pbf",
+    "file": "data/raw/cantabria-latest.osm.pbf"
+  },
+  "boundary": {
+    "name": "Cantabria",
+    "adminLevel": 4
+  },
+  "buildings": {
+    "metersPerLevel": 3.2,
+    "defaultLevelsByKind": {
+      "residential": 4,
+      "commercial": 5,
+      "industrial": 2,
+      "civic": 3,
+      "other": 3
+    }
+  },
+  "roadWidths": {
+    "motorway": 20,
+    "primary": 16,
+    "secondary": 13,
+    "tertiary": 11,
+    "residential": 9,
+    "service": 6,
+    "footway": 3
+  }
+}

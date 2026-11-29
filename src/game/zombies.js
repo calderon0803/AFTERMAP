@@ -87,9 +87,11 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
   const canSee = (zombie, target, distance) => {
     const dx = target.x - zombie.x;
     const dz = target.z - zombie.z;
-    ray.origin.x = zombie.x;
+    // Rays are cast in physics space, which follows the player (floating origin).
+    const eye = physics.toLocal(zombie.x, zombie.z);
+    ray.origin.x = eye.x;
     ray.origin.y = EYE_HEIGHT;
-    ray.origin.z = zombie.z;
+    ray.origin.z = eye.z;
     ray.dir.x = dx / distance;
     ray.dir.y = 0;
     ray.dir.z = dz / distance;
@@ -103,7 +105,8 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
    * @param {number} dz
    */
   const moveWithSlide = (zombie, dx, dz) => {
-    const blocked = (x, z) => chunkManager.isInsideBuilding(x, z, ZOMBIES.RADIUS + 0.1);
+    const blocked = (x, z) =>
+      chunkManager.isInsideBuilding(x, z, ZOMBIES.RADIUS + 0.1) || !chunkManager.isInWorld(x, z);
 
     if (!blocked(zombie.x + dx, zombie.z + dz)) {
       zombie.x += dx;
@@ -132,7 +135,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
       const x = playerPosition.x + Math.sin(angle) * distance;
       const z = playerPosition.z + Math.cos(angle) * distance;
 
-      if (!chunkManager.isReadyAt(x, z)) continue;
+      if (!chunkManager.isInWorld(x, z) || !chunkManager.isReadyAt(x, z)) continue;
       if (chunkManager.isInsideBuilding(x, z, 1.4)) continue;
       if (safeZone && Math.hypot(x - safeZone.x, z - safeZone.z) < safeZone.radius) continue;
 

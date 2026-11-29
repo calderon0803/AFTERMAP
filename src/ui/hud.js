@@ -128,7 +128,7 @@ export const createHud = () => {
      * @param {{ name: string, attribution: string, stats: any, chunks: any[] }} manifest
      */
     setWorld: (manifest) => {
-      nodes.worldName.textContent = `${manifest.name} · ${manifest.stats.buildings.toLocaleString('es-ES')} edificios · ${manifest.chunks.length} chunks`;
+      nodes.worldName.textContent = `${manifest.name} · ${manifest.stats.buildings.toLocaleString('es-ES')} edificios · ${manifest.stats.chunks.toLocaleString('es-ES')} chunks`;
       nodes.attribution.textContent = manifest.attribution ?? '';
     },
 

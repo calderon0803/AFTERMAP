@@ -146,6 +146,18 @@ export const createPlayer = ({ scene, physics, spawn }) => {
     facing: () => facing,
 
     /** @param {{ x: number, z: number }} point */
+    /**
+     * Puts the player back at a horizontal position (the world's border),
+     * keeping height and the interpolation of the previous tick.
+     * @param {number} x
+     * @param {number} z
+     */
+    constrainTo: (x, z) => {
+      character.setHorizontal(x, z);
+      current.x = x;
+      current.z = z;
+    },
+
     teleport: (point) => {
       velocity.x = 0;
       velocity.z = 0;
