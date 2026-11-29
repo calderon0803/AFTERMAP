@@ -706,14 +706,14 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
   };
 
   /**
-   * Loaded chunks with their footprints, streets and areas, for the minimap.
+   * Loaded chunks with their streets, areas and building outlines, for the minimap.
    */
   const readyChunks = (): MinimapChunk[] =>
     [...chunks.values()]
       .filter((record) => record.state === 'ready')
       .map((record) => {
         const [cx, cz] = parseChunkKey(record.key);
-        return { key: record.key, cx, cz, footprints: record.minimap, map: record.map };
+        return { key: record.key, cx, cz, map: record.map };
       });
 
   return {

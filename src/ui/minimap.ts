@@ -2,20 +2,20 @@
  * Minimap.
  *
  * Draws what the chunk manager already has in memory: the ground of the loaded
- * chunks, their areas (paved, parks, water), their streets and the building
- * footprints as boxes. No second data source, no extra download. North is up
+ * chunks, their areas (paved, parks, water), their streets and the outlines of
+ * their buildings. No second data source, no extra download. North is up
  * and fixed, regardless of camera yaw, which is what a map is for.
  *
  * Shapes of one kind go into a single path and are filled or stroked once:
  * a few dozen canvas calls per redraw instead of one per street.
  */
 
+import { MINIMAP } from '../config/game.config.ts';
 import { MAP_AREA_KINDS, MAP_ROAD_KINDS } from '../shared/map-layer.ts';
 import type { MinimapChunk } from '../shared/map-layer.ts';
 import type { WorldBoundary } from '../shared/types.ts';
 
-const RANGE = 300;
-const REDRAW_INTERVAL = 0.2;
+const { RANGE, REDRAW_INTERVAL } = MINIMAP;
 
 /** Beyond the world, and where chunks have not loaded yet. */
 const VOID_COLOR = '#14171a';
@@ -26,17 +26,21 @@ const AREA_STYLES: Record<(typeof MAP_AREA_KINDS)[number], string> = {
   green: '#2d3a27',
   water: '#28465a',
 };
-/** Line width in screen pixels, and colour, per road kind. */
-const ROAD_STYLES: Record<(typeof MAP_ROAD_KINDS)[number], { width: number; color: string }> = {
-  footway: { width: 0.7, color: 'rgba(150, 144, 128, 0.45)' },
-  service: { width: 1, color: '#55544f' },
-  residential: { width: 1.6, color: '#77756d' },
-  tertiary: { width: 1.9, color: '#8a867b' },
-  secondary: { width: 2.3, color: '#a89570' },
-  primary: { width: 2.7, color: '#c09a5f' },
-  motorway: { width: 3.2, color: '#d08a4a' },
+/**
+ * Per road kind: drawn width in meters (a bit under the real one, so streets
+ * do not swallow the blocks), the least it shrinks to in pixels, and colour.
+ */
+const ROAD_STYLES: Record<(typeof MAP_ROAD_KINDS)[number], { meters: number; minPx: number; color: string }> = {
+  footway: { meters: 1.5, minPx: 0.8, color: 'rgba(150, 144, 128, 0.5)' },
+  service: { meters: 3, minPx: 1, color: '#4f4f4b' },
+  residential: { meters: 5, minPx: 1.5, color: '#66655f' },
+  tertiary: { meters: 6, minPx: 1.8, color: '#7a776e' },
+  secondary: { meters: 7, minPx: 2.2, color: '#9a8a68' },
+  primary: { meters: 8, minPx: 2.6, color: '#b08f5a' },
+  motorway: { meters: 11, minPx: 3, color: '#c4824a' },
 };
-const BUILDING_COLOR = 'rgba(206, 198, 176, 0.5)';
+const BUILDING_FILL = '#8d877a';
+const BUILDING_EDGE = 'rgba(20, 23, 26, 0.55)';
 
 const LAND = MAP_AREA_KINDS.indexOf('land');
 
@@ -147,24 +151,35 @@ export const createMinimap = (canvas: HTMLCanvasElement, chunkSize: number, boun
       }
       if (!any) return;
       const style = ROAD_STYLES[kind];
-      context.lineWidth = style.width;
+      context.lineWidth = Math.max(style.minPx, style.meters * scale);
       context.strokeStyle = style.color;
       context.stroke();
     });
 
-    context.fillStyle = BUILDING_COLOR;
+    // Buildings: every outline and courtyard in one path. Rings wind by role
+    // (see map-layer.ts), so a nonzero fill empties courtyards only. A thin
+    // dark edge separates buildings that share a wall.
+    context.beginPath();
     for (const chunk of visible) {
-      const boxes = chunk.footprints;
-      if (!boxes) continue;
-      for (let i = 0; i < boxes.length; i += 4) {
-        const x = toScreenX(boxes[i]);
-        const y = toScreenY(boxes[i + 1]);
-        const width = (boxes[i + 2] - boxes[i]) * scale;
-        const height = (boxes[i + 3] - boxes[i + 1]) * scale;
-        if (x + width < 0 || y + height < 0 || x > size || y > size) continue;
-        context.fillRect(x, y, Math.max(width, 1), Math.max(height, 1));
+      const map = chunk.map;
+      if (!map) continue;
+      const { buildings, buildingPoints } = map;
+      for (let i = 0; i < buildings.length; i += 2) {
+        const first = buildings[i];
+        const count = buildings[i + 1];
+        context.moveTo(toScreenX(buildingPoints[first * 2]), toScreenY(buildingPoints[first * 2 + 1]));
+        for (let k = 1; k < count; k += 1) {
+          const p = (first + k) * 2;
+          context.lineTo(toScreenX(buildingPoints[p]), toScreenY(buildingPoints[p + 1]));
+        }
+        context.closePath();
       }
     }
+    context.fillStyle = BUILDING_FILL;
+    context.fill('nonzero');
+    context.lineWidth = 0.6;
+    context.strokeStyle = BUILDING_EDGE;
+    context.stroke();
 
     // The world's border (the coast, mostly): where the map ends.
     if (borderRings.length > 0) {

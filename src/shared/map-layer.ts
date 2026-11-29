@@ -1,5 +1,5 @@
 /**
- * A chunk's streets and areas in 2D, for the minimap.
+ * A chunk's streets, areas and building outlines in 2D, for the minimap.
  *
  * The worker already has them decoded, so it flattens them into a few typed
  * arrays (transferred, not copied) and the main thread never sees the chunk's
@@ -21,6 +21,13 @@ export type MapLayer = {
   roadPoints: Float32Array;
   /** Per road: [first point, point count, kind index]. */
   roads: Float32Array;
+  buildingPoints: Float32Array;
+  /**
+   * Per ring: [first point, point count]. Outlines wind one way and
+   * courtyards the other, so one nonzero fill of all of them leaves the
+   * courtyards empty and overlapping buildings solid.
+   */
+  buildings: Float32Array;
 };
 
 /** A loaded chunk as the minimap reads it. */
@@ -28,8 +35,6 @@ export type MinimapChunk = {
   key: string;
   cx: number;
   cz: number;
-  /** Footprint boxes [minX, minZ, maxX, maxZ] per building. */
-  footprints?: Float32Array;
   map?: MapLayer;
 };
 
@@ -38,7 +43,20 @@ const kindIndex = (kinds: readonly string[], kind: string, fallback: number): nu
   return index === -1 ? fallback : index;
 };
 
-export const buildMapLayer = (chunk: ChunkData): MapLayer => {
+/** Twice the signed area of a flat ring. */
+const twiceArea = (ring: number[]): number => {
+  let sum = 0;
+  const count = ring.length / 2;
+  for (let i = 0, j = count - 1; i < count; j = i, i += 1) {
+    sum += ring[j * 2] * ring[i * 2 + 1] - ring[i * 2] * ring[j * 2 + 1];
+  }
+  return sum;
+};
+
+/**
+ * @param simplify drops vertices the map is too small to show
+ */
+export const buildMapLayer = (chunk: ChunkData, simplify: (ring: number[]) => number[] = (ring) => ring): MapLayer => {
   const areaPoints: number[] = [];
   const areas: number[] = [];
   for (const area of chunk.areas ?? []) {
@@ -58,7 +76,28 @@ export const buildMapLayer = (chunk: ChunkData): MapLayer => {
     for (const value of road.path) roadPoints.push(value);
   }
 
+  const buildingPoints: number[] = [];
+  const buildings: number[] = [];
+  const pushRing = (ring: number[], hole: boolean): void => {
+    if (ring.length < 6) return;
+    const simple = simplify(ring);
+    // Outlines positive, courtyards negative.
+    const reversed = twiceArea(simple) < 0 !== hole;
+    const count = simple.length / 2;
+    buildings.push(buildingPoints.length / 2, count);
+    for (let k = 0; k < count; k += 1) {
+      const i = reversed ? count - 1 - k : k;
+      buildingPoints.push(simple[i * 2], simple[i * 2 + 1]);
+    }
+  };
+  for (const building of chunk.buildings ?? []) {
+    pushRing(building.ring, false);
+    for (const hole of building.holes ?? []) pushRing(hole, true);
+  }
+
   return {
+    buildingPoints: new Float32Array(buildingPoints),
+    buildings: new Float32Array(buildings),
     areaPoints: new Float32Array(areaPoints),
     areas: new Float32Array(areas),
     roadPoints: new Float32Array(roadPoints),

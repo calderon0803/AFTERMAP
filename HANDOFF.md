@@ -298,13 +298,15 @@ relleno (verde → amarillo → rojo), así que cambiar la vida no reconstruye n
 call más. Al alejar la cámara no bajan de 28×5 px, para que se lean aunque el zombi sea
 diminuto.
 
-**Minimapa** (`src/ui/minimap.ts`). Canvas 2D con el norte arriba, 600 m de lado,
-redibujado cada 0,2 s. Pinta el suelo de los chunks cargados (o su tierra, donde la
-frontera los corta), las áreas (pavimento, parques, agua), las calles con grosor y color
-por categoría, los edificios como cajas, la frontera, los zombis, el refugio y el jugador.
-Las calles y áreas las prepara el worker (`src/shared/map-layer.ts`) como arrays
-transferidos, y se dibujan agrupadas por tipo: un trazo por categoría, no uno por calle.
-Medido en Santander (58 chunks, 4.700 calles): ~0,6 ms por redibujado. Fuera del mundo
+**Minimapa** (`src/ui/minimap.ts`, `MINIMAP` en la configuración). Canvas 2D con el norte
+arriba, 220 m de lado (~1 px por metro), redibujado cada 0,2 s. Pinta el suelo de los
+chunks cargados (o su tierra, donde la frontera los corta), las áreas (pavimento, parques,
+agua), las calles con grosor y color por categoría, la planta real de los edificios con
+sus patios, la frontera, los zombis, el refugio y el jugador. Calles, áreas y plantas las
+prepara el worker (`src/shared/map-layer.ts`) como arrays transferidos; las plantas,
+simplificadas a 0,5 m y con los patios en sentido contrario, para rellenarlas todas con un
+solo `fill` *nonzero*. Todo se dibuja agrupado por tipo: un trazo por categoría, no uno
+por calle ni por edificio. Medido en Santander: ~0,5 ms por redibujado. Fuera del mundo
 queda oscuro, sea mar o tierra vecina: la línea azul de la frontera marca el borde.
 
 **Saqueo** (`src/game/looting.ts` + `items.ts`). Mantener `F` junto a una fachada inicia
