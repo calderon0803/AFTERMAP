@@ -155,6 +155,14 @@ export const ZOMBIES = {
   VISOR_COLOR: 0x2f3a2a,
 };
 
+/** The map in the corner. */
+export const MINIMAP = {
+  /** Meters from the player to the map's edge: it shows twice this across. */
+  RANGE: 110,
+  /** Seconds between redraws. */
+  REDRAW_INTERVAL: 0.2,
+};
+
 /** Bars floating over each zombie. */
 export const HEALTH_BARS = {
   /** Size in meters when zoomed in... */

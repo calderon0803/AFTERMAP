@@ -27,9 +27,13 @@ import {
   ROOF_TINT,
   shadeVariationOf,
 } from './palette.ts';
+import { buildMapLayer } from '../shared/map-layer.ts';
 import { simplifyRing } from './ring-simplify.ts';
 import { createTerrainGrid, heightRange, pushDrapedPolygon, pushTerrainGrid, terrainTrimesh } from './terrain.ts';
 import type { TerrainGrid } from './terrain.ts';
+
+/** Building outlines on the minimap lose detail under this, in meters: a pixel is ~1 m there. */
+const MAP_SIMPLIFY = 0.5;
 
 /** On a slope walls go this far into the ground, so no gap shows on the downhill side. */
 const BURY_DEPTH = 0.5;
@@ -432,6 +436,7 @@ export const buildChunkGeometry = (chunk: ChunkData, chunkSize: number): BuiltCh
     areas: sinkToArrays(buildAreas(chunk, chunkSize, grid)),
     collision: buildCollision(chunk.buildings ?? [], { x: chunk.cx * chunkSize, z: chunk.cz * chunkSize }, grid),
     minimap: boxes,
+    map: buildMapLayer(chunk, (ring) => simplifyRing(ring, MAP_SIMPLIFY)),
     meta,
     ...(grid && chunk.terrain
       ? {
@@ -461,6 +466,8 @@ export const transferablesOf = (built: BuiltChunk): ArrayBuffer[] => {
   }
   buffers.push(built.collision.vertices.buffer, built.collision.indices.buffer);
   buffers.push(built.minimap.buffer);
+  const { map } = built;
+  buffers.push(map.areaPoints.buffer, map.areas.buffer, map.roadPoints.buffer, map.roads.buffer, map.buildingPoints.buffer, map.buildings.buffer);
   if (built.terrain) buffers.push(built.terrain.heights.buffer);
   if (built.terrainCollision) buffers.push(built.terrainCollision.vertices.buffer, built.terrainCollision.indices.buffer);
   return buffers as ArrayBuffer[];

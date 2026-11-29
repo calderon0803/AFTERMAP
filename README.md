@@ -55,6 +55,8 @@ Apareces en una calle de Torrelavega con las manos vacías.
   registro, y un edificio vacío no vuelve a dar nada.
 - **Los infectados** vagan hasta que te ven, y entonces no paran. El ruido los atrae:
   disparar mucho, y registrar un edificio también. Cada uno lleva encima su barra de vida.
+- **El minimapa** muestra calles, parques, agua y edificios a tu alrededor, con los
+  infectados en rojo y tu refugio en verde.
 - **Las armas** van de los puños a un rifle, pasando por la palanca, la pistola y la
   escopeta. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
 - **El hambre y la sed** bajan con el tiempo, más rápido si corres. A cero te quitan

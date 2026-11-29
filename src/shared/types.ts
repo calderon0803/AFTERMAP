@@ -6,6 +6,8 @@
  * last vertex of a ring not repeated.
  */
 
+import type { MapLayer } from './map-layer.ts';
+
 /** A flat [x, z, x, z, ...] array of world meters. */
 export type FlatRing = number[];
 
@@ -143,6 +145,8 @@ export type BuiltChunk = {
   collision: ChunkCollision;
   /** Footprint boxes [minX, minZ, maxX, maxZ] per building. */
   minimap: Float32Array;
+  /** Streets and areas in 2D, for the minimap. */
+  map: MapLayer;
   meta: BuildingMeta[];
   /** Relief, for heightAt() on the main thread; absent in flat worlds. */
   terrain?: { samples: number; heights: Float32Array };

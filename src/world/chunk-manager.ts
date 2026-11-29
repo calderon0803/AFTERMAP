@@ -30,6 +30,7 @@ import { createFootprintGrid } from './footprint-grid.ts';
 import { createWorldMaterials } from './materials.ts';
 import { OUTSIDE_COLOR } from './palette.ts';
 import type { PhysicsWorld } from '../physics/physics-world.ts';
+import type { MapLayer, MinimapChunk } from '../shared/map-layer.ts';
 import type { RegionTable } from '../shared/region-pack.ts';
 import type { BuildingMeta, BuiltChunk, ChunkCollision, MeshArrays, WorldManifest } from '../shared/types.ts';
 import type { WorkerReply, WorkerRequest } from './chunk-messages.ts';
@@ -56,6 +57,7 @@ type ChunkRecord = {
   meta?: BuildingMeta[];
   collision?: ChunkCollision;
   minimap?: Float32Array;
+  map?: MapLayer;
   footprints?: FootprintGrid | null;
   /** Relief of the chunk, for heightAt(); null in flat worlds. */
   terrain?: TerrainGrid | null;
@@ -205,6 +207,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     record.terrainCollision = built.terrainCollision;
     record.collision = built.collision;
     record.minimap = built.minimap;
+    record.map = built.map;
     {
       const [cx, cz] = parseChunkKey(built.key);
       record.footprints = built.minimap?.length
@@ -703,14 +706,14 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
   };
 
   /**
-   * Loaded chunk footprints, for the minimap.
+   * Loaded chunks with their streets, areas and building outlines, for the minimap.
    */
-  const readyChunks = (): { key: string, cx: number, cz: number }[] =>
+  const readyChunks = (): MinimapChunk[] =>
     [...chunks.values()]
       .filter((record) => record.state === 'ready')
       .map((record) => {
         const [cx, cz] = parseChunkKey(record.key);
-        return { key: record.key, cx, cz, footprints: record.minimap };
+        return { key: record.key, cx, cz, map: record.map };
       });
 
   return {

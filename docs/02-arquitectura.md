@@ -112,6 +112,7 @@ falta se cancela. Por chunk devuelve, en un mensaje con buffers transferidos (si
 | `collision` | trimesh de muros para Rapier |
 | `meta` | id, uso, altura y plantas de cada edificio |
 | `minimap` | caja envolvente de cada edificio, para dibujar el minimapa |
+| `map` | calles, áreas y plantas de edificios en 2D, para el minimapa |
 
 Viales y áreas son una malla por chunk; los edificios, una por tesela de 64 m, para que
 el descarte por cámara y por sombra no dibuje chunks enteros de los que solo se ve una
