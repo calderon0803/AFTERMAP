@@ -67,7 +67,7 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
     if (event.code === 'Minus' || event.code === 'NumpadSubtract') handlers.onZoom(-1);
     if (event.code.startsWith('Digit')) {
       const slot = Number(event.code.slice(5));
-      if (slot >= 1 && slot <= 5) handlers.onSelectWeapon(slot);
+      if (slot >= 1 && slot <= 4) handlers.onSelectWeapon(slot);
     }
     if (event.code === 'F3') {
       event.preventDefault();

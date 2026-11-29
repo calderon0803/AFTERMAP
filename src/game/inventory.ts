@@ -11,7 +11,7 @@
 
 import { BACKPACK } from '../config/game.config.ts';
 import type { Weapon } from './items.ts';
-import { WEAPONS, WEAPON_ORDER } from './items.ts';
+import { weaponForSlot, WEAPON_SLOTS, WEAPONS } from './items.ts';
 
 /** Most of an item one slot holds. */
 export const stackOf = (id: string): number => BACKPACK.STACK[id] ?? BACKPACK.DEFAULT_STACK;
@@ -24,7 +24,11 @@ export const createInventory = () => {
   let equipped = 'fists';
   let version = 0;
 
-  const ownedWeapons = () => WEAPON_ORDER.filter((id) => weapons.has(id));
+  /** One weapon per hotbar slot: the best of each kind carried, in slot order. */
+  const ownedWeapons = (): string[] =>
+    WEAPON_SLOTS.map((slot) => weaponForSlot(slot.id, (id) => weapons.has(id))).filter((id): id is string => id !== null);
+  /** What a weapon id stands for on the hotbar: fists give way to a crowbar. */
+  const inHand = (id: string): string => weaponForSlot(WEAPONS[id]?.slot ?? '', (owned) => weapons.has(owned)) ?? 'fists';
 
   const slotsUsed = (): number => {
     let used = 0;
@@ -112,16 +116,19 @@ export const createInventory = () => {
     },
 
     /**
-     * Each weapon has its own slot and key (1 fists ... 5 rifle), owned or not.
+     * Each kind of weapon has its own slot and key (1 melee ... 4 rifle).
      * @param slot 1-based
-     * @returns the weapon of that slot, and whether it is carried
+     * @returns the slot's name, and the weapon in it (null if none carried)
      */
-    selectSlot: (slot: number): { id: string | null; owned: boolean } => {
-      const id = WEAPON_ORDER[slot - 1] ?? null;
-      if (!id || !weapons.has(id)) return { id, owned: false };
-      equipped = id;
-      version += 1;
-      return { id, owned: true };
+    selectSlot: (slot: number): { name: string | null; id: string | null } => {
+      const kind = WEAPON_SLOTS[slot - 1];
+      if (!kind) return { name: null, id: null };
+      const id = weaponForSlot(kind.id, (owned) => weapons.has(owned));
+      if (id) {
+        equipped = id;
+        version += 1;
+      }
+      return { name: kind.name, id };
     },
 
     /** Changes whenever anything moved, so the HUD only redraws when it must. */
@@ -139,7 +146,7 @@ export const createInventory = () => {
       weapons.clear();
       weapons.add('fists');
       for (const id of data.weapons ?? []) if (WEAPONS[id]) weapons.add(id);
-      equipped = data.equipped && weapons.has(data.equipped) ? data.equipped : 'fists';
+      equipped = data.equipped && weapons.has(data.equipped) ? inHand(data.equipped) : 'fists';
       version += 1;
     },
   };

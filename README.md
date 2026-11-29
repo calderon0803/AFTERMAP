@@ -39,7 +39,7 @@ generada. Si falta, la pantalla de carga lo dice.
 | `Espacio` | Saltar |
 | `F` (mantener) | Registrar el edificio que tienes delante |
 | Clic izquierdo | Atacar con el arma equipada |
-| `1` – `5` / `R` | Elegir o rotar arma |
+| `1` – `4` / `R` | Elegir arma (cuerpo a cuerpo, pistola, escopeta, rifle) o pasar a la siguiente |
 | `H` | Usar vendas |
 | `C` / `B` | Comer / beber |
 | `I` / `Tab` | Abrir la mochila |

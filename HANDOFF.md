@@ -31,7 +31,7 @@ la pantalla de carga lo dice con el comando exacto.
 
 Controles: `F1` abre la hoja de controles (se abre sola en la primera partida y pausa el
 juego). Resumen: `WASD` moverse, `Shift` correr, `Espacio` saltar, `F` mantener para
-registrar un edificio, **clic izquierdo** atacar, `1-5`/`R` arma, `H` vendas, `C` comer,
+registrar un edificio, **clic izquierdo** atacar, `1-4`/`R` arma, `H` vendas, `C` comer,
 `B` beber, `G` fortificar refugio, `Q`/`E` girar la cámara, rueda zoom, **clic derecho**
 inspeccionar un edificio, `F3` datos técnicos (fps, chunks, GPU, posición), `F4` sombras.
 
@@ -39,8 +39,9 @@ inspeccionar un edificio, `F3` datos técnicos (fps, chunks, GPU, posición), `F
 abajo a la izquierda salud, hambre y sed, cada una con la tecla que la arregla y cuántas
 unidades quedan (la tecla parpadea si el valor está bajo y tienes con qué); abajo en el
 centro el aviso de lo que puedes hacer aquí (con la tecla dibujada) y la barra de armas
-(un hueco fijo por arma con su tecla, de `1` puños a `5` rifle; las que aún no tienes salen
-como silueta tenue; solo icono, y balas en las de fuego; el nombre va en el *tooltip*); abajo a la derecha el refugio y el botón de la mochila; arriba a la derecha el minimapa
+(un hueco fijo por **tipo** de arma con su tecla: `1` cuerpo a cuerpo, `2` pistola, `3`
+escopeta, `4` rifle, en `WEAPON_SLOTS` de `items.ts`; cada hueco lleva la mejor de su tipo,
+así que la palanca sustituye a los puños; los tipos que aún no tienes salen como silueta tenue; solo icono, y balas en las de fuego; el nombre va en el *tooltip*); abajo a la derecha el refugio y el botón de la mochila; arriba a la derecha el minimapa
 con su leyenda y la atribución. Lo técnico no se ve hasta `F3`.
 **Iconos**: de [game-icons.net](https://game-icons.net) (CC BY 3.0, hay que citarlos: van
 en la hoja `F1` y en el README). El paquete `@iconify-json/game-icons` trae más de 4.000;

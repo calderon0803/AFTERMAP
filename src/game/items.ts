@@ -26,6 +26,8 @@ export const ITEMS: Record<string, Item> = {
  */
 export type Weapon = {
   name: string;
+  /** Hotbar slot (WEAPON_SLOTS) it goes in. */
+  slot: string;
   damage: number;
   range: number;
   cooldown: number;
@@ -37,15 +39,37 @@ export type Weapon = {
 };
 
 export const WEAPONS: Record<string, Weapon> = {
-  fists: { name: 'Puños', damage: 9, range: 1.7, cooldown: 0.5, ammo: null, spread: 30, noise: 8 },
-  crowbar: { name: 'Palanca', damage: 27, range: 2.3, cooldown: 0.6, ammo: null, spread: 34, noise: 10 },
-  pistol: { name: 'Pistola', damage: 38, range: 26, cooldown: 0.42, ammo: 'ammo', perShot: 1, spread: 7, noise: 55 },
-  shotgun: { name: 'Escopeta', damage: 74, range: 13, cooldown: 0.95, ammo: 'ammo', perShot: 2, spread: 26, noise: 70 },
-  rifle: { name: 'Rifle', damage: 56, range: 52, cooldown: 0.72, ammo: 'ammo', perShot: 1, spread: 3, noise: 80 },
+  fists: { name: 'Puños', slot: 'melee', damage: 9, range: 1.7, cooldown: 0.5, ammo: null, spread: 30, noise: 8 },
+  crowbar: { name: 'Palanca', slot: 'melee', damage: 27, range: 2.3, cooldown: 0.6, ammo: null, spread: 34, noise: 10 },
+  pistol: { name: 'Pistola', slot: 'handgun', damage: 38, range: 26, cooldown: 0.42, ammo: 'ammo', perShot: 1, spread: 7, noise: 55 },
+  shotgun: { name: 'Escopeta', slot: 'shotgun', damage: 74, range: 13, cooldown: 0.95, ammo: 'ammo', perShot: 2, spread: 26, noise: 70 },
+  rifle: { name: 'Rifle', slot: 'rifle', damage: 56, range: 52, cooldown: 0.72, ammo: 'ammo', perShot: 1, spread: 3, noise: 80 },
 };
 
-/** Order weapons are cycled in, weakest first. */
-export const WEAPON_ORDER = ['fists', 'crowbar', 'pistol', 'shotgun', 'rifle'];
+/**
+ * The hotbar: one slot per kind of weapon, with a fixed key (1-4). A slot
+ * holds the best weapon of its kind the player carries, so a crowbar takes
+ * the place of bare fists instead of adding a second melee slot.
+ */
+export const WEAPON_SLOTS: { id: string; name: string; icon: string }[] = [
+  { id: 'melee', name: 'Cuerpo a cuerpo', icon: 'fists' },
+  { id: 'handgun', name: 'Pistola', icon: 'pistol' },
+  { id: 'shotgun', name: 'Escopeta', icon: 'shotgun' },
+  { id: 'rifle', name: 'Rifle', icon: 'rifle' },
+];
+
+/**
+ * The weapon a slot holds: the most damaging one of its kind that is carried.
+ * @returns null when none of that kind is carried
+ */
+export const weaponForSlot = (slot: string, carried: (id: string) => boolean): string | null => {
+  let best: string | null = null;
+  for (const [id, weapon] of Object.entries(WEAPONS)) {
+    if (weapon.slot !== slot || !carried(id)) continue;
+    if (!best || weapon.damage > WEAPONS[best].damage) best = id;
+  }
+  return best;
+};
 
 /**
  * What each kind of building tends to hold. `weight` is relative within a table.

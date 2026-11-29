@@ -39,7 +39,7 @@ import { createPlayer } from './player.ts';
 import { createSaveSlot } from './save.ts';
 import { createShelter } from './shelter.ts';
 import { createZombieHorde } from './zombies.ts';
-import { displayNameOf, lootDurationOf, WEAPONS } from './items.ts';
+import { displayNameOf, lootDurationOf } from './items.ts';
 
 const FALL_LIMIT = -30;
 /** Meters under the ground at which a player is considered fallen through it. */
@@ -207,7 +207,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     },
     onSelectWeapon: (slot) => {
       const result = inventory.selectSlot(slot);
-      if (result.id && !result.owned) say(`Aún no tienes ${WEAPONS[result.id].name.toLowerCase()}: búscala registrando edificios`);
+      if (result.name && !result.id) say(`${result.name}: aún no tienes ninguna. Búscala registrando edificios`);
     },
     onCycleWeapon: (step) => inventory.cycleWeapon(step),
     onUseBandage: () => useItem('bandage'),

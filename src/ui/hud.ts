@@ -16,7 +16,7 @@
 
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
 import { stackOf } from '../game/inventory.ts';
-import { displayNameOf, ITEMS, WEAPON_ORDER, WEAPONS } from '../game/items.ts';
+import { displayNameOf, ITEMS, WEAPON_SLOTS, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import { hydrateIcons, icon } from './icons.ts';
 
@@ -261,13 +261,13 @@ export const createHud = () => {
     nodes.inventory.replaceChildren(...tiles);
 
     nodes.packWeapons.replaceChildren(
-      ...WEAPON_ORDER.map((id: string, index: number) => {
+      ...WEAPON_SLOTS.map((kind, index: number) => {
         const row = document.createElement('div');
-        const owned = data.weapons.includes(id);
-        row.className = `pack__weapon${id === data.weaponId ? ' pack__weapon--active' : ''}${owned ? '' : ' pack__weapon--missing'}`;
+        const id = data.weapons.find((carried) => WEAPONS[carried].slot === kind.id) ?? null;
+        row.className = `pack__weapon${id && id === data.weaponId ? ' pack__weapon--active' : ''}${id ? '' : ' pack__weapon--missing'}`;
         const name = document.createElement('span');
-        name.textContent = WEAPONS[id].name;
-        row.append(keycap(String(index + 1)), icon(id, 'icon pack__weapon-icon'), name);
+        name.textContent = id ? WEAPONS[id].name : `${kind.name} (ninguna)`;
+        row.append(keycap(String(index + 1)), icon(id ?? kind.icon, 'icon pack__weapon-icon'), name);
         return row;
       }),
     );
@@ -470,16 +470,16 @@ export const createHud = () => {
           // A slot per weapon, always: the ones not found yet show as dim
           // silhouettes, so the player knows what there is to find and the
           // keys never move.
-          ...WEAPON_ORDER.map((id: string, index: number) => {
-            const weapon = WEAPONS[id];
-            const owned = data.weapons.includes(id);
+          ...WEAPON_SLOTS.map((kind, index: number) => {
+            const id = data.weapons.find((carried) => WEAPONS[carried].slot === kind.id) ?? null;
             const slot = document.createElement('div');
-            slot.className = `slot${id === data.weaponId ? ' slot--active' : ''}${owned ? '' : ' slot--missing'}`;
-            if (!owned) {
-              slot.title = `${weapon.name} · aún no la tienes`;
-              slot.append(keycap(String(index + 1)), icon(id, 'icon slot__icon'));
+            slot.className = `slot${id && id === data.weaponId ? ' slot--active' : ''}${id ? '' : ' slot--missing'}`;
+            if (!id) {
+              slot.title = `${kind.name} · aún no tienes ninguna`;
+              slot.append(keycap(String(index + 1)), icon(kind.icon, 'icon slot__icon'));
               return slot;
             }
+            const weapon = WEAPONS[id];
             // Icon only: the name is in the tooltip, the key in the corner,
             // and firearms show the rounds left.
             slot.title = weapon.ammo ? `${weapon.name} · ${data.ammo} balas` : weapon.name;
