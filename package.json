@@ -6,12 +6,13 @@
   "description": "AFTERMAP - videojuego 3D en navegador sobre cartografia real",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc -p . && vite build",
     "preview": "vite preview",
-    "world:demo": "node tools/build-world.js --source demo",
-    "world:osm": "node tools/build-world.js --source overpass",
-    "world:file": "node tools/build-world.js --source file",
-    "world:cantabria": "node --max-old-space-size=8192 tools/build-world.js --source geofabrik --config config/cantabria.config.json"
+    "world:demo": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-world.ts --source demo",
+    "world:osm": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-world.ts --source overpass",
+    "world:file": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-world.ts --source file",
+    "world:cantabria": "node --experimental-strip-types --disable-warning=ExperimentalWarning --max-old-space-size=8192 tools/build-world.ts --source geofabrik --config config/cantabria.config.json",
+    "typecheck": "tsc -p ."
   },
   "dependencies": {
     "@dimforge/rapier3d": "0.21.0",
@@ -19,6 +20,9 @@
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
+    "@types/node": "^22.20.7",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
     "vite": "^7.1.0",
     "vite-plugin-wasm": "^3.6.0"
   }
