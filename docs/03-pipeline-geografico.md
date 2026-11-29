@@ -5,9 +5,11 @@ no tiene ninguna dependencia: Node 18+ trae `fetch`, y la proyección, el trocea
 recorte son unas 300 líneas propias.
 
 ```bash
+npm run world:cantabria                             # extracto de Geofabrik + frontera (el juego)
 npm run world:demo                                  # ciudad sintética determinista
 npm run world:osm                                   # descarga de Overpass
 npm run world:file -- --input data/raw/ciudad.json  # JSON de Overpass local
+node tools/build-world.js --source pbf --input x.osm.pbf --config ...   # PBF local
 ```
 
 ## Etapas
@@ -23,6 +25,25 @@ npm run world:file -- --input data/raw/ciudad.json  # JSON de Overpass local
 ```
 
 ### 1. Fuente
+
+**Extracto regional** (`--source geofabrik` / `pbf`, `tools/lib/pbf-reader.js`). Para una
+región entera Overpass no sirve: la consulta sería enorme y abusaría de la instancia
+pública. Geofabrik publica extractos diarios por región en formato PBF; el pipeline
+descarga el de la configuración una vez a `data/raw/` (bórralo para actualizarlo) y lo lee
+con un lector propio sin dependencias (protobuf y zlib a mano). Tres pasadas, en el orden
+en que PBF guarda los datos: relaciones útiles y sus vías miembro, vías útiles y sus nodos,
+y por último las coordenadas de exactamente esos nodos, en arrays tipados ordenados y
+buscados por bisección. Cantabria: 4,4 millones de nodos, 320.000 vías, ~3 s. Los
+elementos salen con la misma forma que `out geom` de Overpass, así que la conversión es
+la misma. El filtro (`isWantedWay`, `isWantedRelation`) replica la consulta de Overpass;
+deja fuera `building:part`, que el catastro usa para cada bloque de plantas.
+
+**Frontera** (`tools/lib/boundary.js`, `"boundary"` en la configuración): la relación
+administrativa del extracto (para Cantabria, `admin_level=4`). Sus vías se cosen en
+anillos y se proyectan; luego cada celda de chunk se clasifica como dentro, frontera o
+fuera (las de frontera, recorriendo el contorno; las de dentro, por su centro), y en las de
+frontera el contorno se recorta a la celda para dar el suelo con la forma de la costa
+(primero por filas, para no recortar un anillo de 38.000 vértices contra cada celda).
 
 **Overpass** (`tools/lib/overpass.js`): una consulta por caja envolvente con `out geom`,
 que trae las coordenadas de los nodos en línea y evita una segunda resolución. Ante
@@ -77,9 +98,16 @@ habría que trabajar por regiones con origen propio.
 
 ```
 public/world/
-  manifest.json          origen, tamaño de chunk, límites, punto de aparición, índice
-  chunks/<cx>_<cz>.bin   edificios, viales y áreas de ese chunk (src/shared/chunk-codec.js)
+  manifest.json            origen, tamaño de chunk, límites, punto de aparición, regiones,
+                           frontera simplificada
+  regions/<rx>_<rz>.pack   16×16 chunks: tabla de posiciones + cada chunk en gzip
+                           (src/shared/region-pack.js)
 ```
+
+Con una frontera, solo se escriben chunks de tierra, pero todos los de tierra, también los
+vacíos; y en los que cruza la frontera, el suelo son áreas de tipo `land` con la forma de
+la tierra. El juego lee la tabla de cada región con una petición HTTP Range y después pide
+solo los bytes de los chunks que necesita.
 
 Los chunks son binarios: coordenadas en centímetros enteros relativos a la esquina del
 chunk, como diferencias entre vértices consecutivos en *varint* zigzag, y una tabla de

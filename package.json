@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "world:demo": "node tools/build-world.js --source demo",
     "world:osm": "node tools/build-world.js --source overpass",
-    "world:file": "node tools/build-world.js --source file"
+    "world:file": "node tools/build-world.js --source file",
+    "world:cantabria": "node --max-old-space-size=8192 tools/build-world.js --source geofabrik --config config/cantabria.config.json"
   },
   "dependencies": {
     "@dimforge/rapier3d": "0.21.0",

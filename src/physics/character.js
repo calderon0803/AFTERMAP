@@ -48,8 +48,9 @@ export const createCharacter = (physics, spawn) => {
   const halfHeight = Math.max((PLAYER.HEIGHT - 2 * radius) / 2, 0.1);
   const centerY = halfHeight + radius;
 
+  const start = physics.toLocal(spawn.x, spawn.z);
   const body = world.createRigidBody(
-    RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, centerY + 0.2, spawn.z),
+    RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(start.x, centerY + 0.2, start.z),
   );
   const collider = world.createCollider(RAPIER.ColliderDesc.capsule(halfHeight, radius), body);
 
@@ -149,14 +150,34 @@ export const createCharacter = (physics, spawn) => {
       body.setNextKinematicTranslation({ x: nextX, y: nextY, z: nextZ });
     },
 
-    /** @returns {{ x: number, y: number, z: number }} capsule centre */
-    position: () => body.translation(),
+    /** @returns {{ x: number, y: number, z: number }} capsule centre, world coordinates */
+    position: () => {
+      const local = body.translation();
+      const { x, z } = physics.toWorld(local.x, local.z);
+      return { x, y: local.y, z };
+    },
 
-    /** @param {{ x: number, z: number }} point */
+    /** @param {{ x: number, z: number }} point world coordinates */
     teleport: (point) => {
       verticalSpeed = 0;
-      body.setTranslation({ x: point.x, y: centerY + 0.2, z: point.z }, true);
-      body.setNextKinematicTranslation({ x: point.x, y: centerY + 0.2, z: point.z });
+      // Far teleports first move physics space there, so the body lands near its origin.
+      physics.rebase(point.x, point.z);
+      const { x, z } = physics.toLocal(point.x, point.z);
+      body.setTranslation({ x, y: centerY + 0.2, z }, true);
+      body.setNextKinematicTranslation({ x, y: centerY + 0.2, z });
+    },
+
+    /**
+     * Moves the capsule sideways without touching its height or vertical
+     * speed: how the world's border holds the player back.
+     * @param {number} x
+     * @param {number} z
+     */
+    setHorizontal: (worldX, worldZ) => {
+      const { y } = body.translation();
+      const { x, z } = physics.toLocal(worldX, worldZ);
+      body.setTranslation({ x, y, z }, true);
+      body.setNextKinematicTranslation({ x, y, z });
     },
 
     isGrounded: () => grounded,

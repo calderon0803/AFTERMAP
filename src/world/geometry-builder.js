@@ -373,9 +373,17 @@ const buildAreas = (chunk, chunkSize) => {
   const x1 = x0 + chunkSize;
   const z1 = z0 + chunkSize;
 
-  pushHorizontalPolygon(sink, [x0, z0, x1, z0, x1, z1, x0, z1], GROUND_Y, AREA_COLORS.ground);
+  // On the border of the world the ground is the shape of the land (areas of
+  // kind 'land', cut by the pipeline); elsewhere, the whole chunk square.
+  const land = chunk.areas.filter((area) => area.kind === 'land');
+  if (land.length > 0) {
+    for (const area of land) pushHorizontalPolygon(sink, area.ring, GROUND_Y, AREA_COLORS.ground);
+  } else {
+    pushHorizontalPolygon(sink, [x0, z0, x1, z0, x1, z1, x0, z1], GROUND_Y, AREA_COLORS.ground);
+  }
 
   for (const area of chunk.areas) {
+    if (area.kind === 'land') continue;
     const color = AREA_COLORS[area.kind] ?? AREA_COLORS.paved;
     pushHorizontalPolygon(sink, area.ring, area.kind === 'water' ? WATER_Y : AREA_Y, color);
   }
@@ -384,11 +392,14 @@ const buildAreas = (chunk, chunkSize) => {
 };
 
 /**
- * Wall-only static trimesh for physics.
+ * Wall-only static trimesh for physics, relative to the chunk's corner: small
+ * coordinates keep float32 precise however far the chunk is from the origin
+ * (the physics body is placed at the corner, see physics-world.js).
  * @param {any[]} buildings
- * @returns {{ vertices: Float32Array, indices: Uint32Array }}
+ * @param {{ x: number, z: number }} corner
+ * @returns {{ vertices: Float32Array, indices: Uint32Array, corner: { x: number, z: number } }}
  */
-const buildCollision = (buildings) => {
+const buildCollision = (buildings, corner) => {
   const vertices = [];
   const indices = [];
 
@@ -407,13 +418,17 @@ const buildCollision = (buildings) => {
         const bz = ring[j * 2 + 1];
         const base = vertices.length / 3;
 
-        vertices.push(ax, baseY, az, bx, baseY, bz, bx, topY, bz, ax, topY, az);
+        const lax = ax - corner.x;
+        const laz = az - corner.z;
+        const lbx = bx - corner.x;
+        const lbz = bz - corner.z;
+        vertices.push(lax, baseY, laz, lbx, baseY, lbz, lbx, topY, lbz, lax, topY, laz);
         indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
     }
   }
 
-  return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices) };
+  return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices), corner };
 };
 
 /**
@@ -458,7 +473,7 @@ export const buildChunkGeometry = (chunk, chunkSize) => {
     buildingTiles: tiles,
     roads: sinkToArrays(buildRoads(chunk.roads ?? [])),
     areas: sinkToArrays(buildAreas(chunk, chunkSize)),
-    collision: buildCollision(chunk.buildings ?? []),
+    collision: buildCollision(chunk.buildings ?? [], { x: chunk.cx * chunkSize, z: chunk.cz * chunkSize }),
     minimap: boxes,
     meta,
   };

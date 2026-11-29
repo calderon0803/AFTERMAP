@@ -1,10 +1,18 @@
 /**
  * Progressive world streaming.
  *
- * The world is a grid of chunks on disk. This manager decides what should exist
- * right now around the player and moves each chunk through its lifecycle:
+ * The world is a grid of chunks packed by region on disk (src/shared/region-pack.js).
+ * This manager decides what should exist right now around the player and moves
+ * each chunk through its lifecycle:
  *
- *   missing -> fetching -> building (worker) -> uploading (1 per frame) -> ready
+ *   queued -> fetching (worker: range request, inflate, build) -> uploading -> ready
+ *
+ * A region's table of contents is fetched the first time a chunk of it is
+ * wanted; until then its chunks are "unknown", neither present nor absent.
+ *
+ * Downloads go nearest first, ahead of the walking direction before behind,
+ * and neighbours in the same row share one request. Chunks the player has left
+ * behind are dropped from the queue, and their requests cancelled.
  *
  * Three independent radii keep cost flat no matter how big the world grows:
  *   LOAD_RADIUS    what is drawn
@@ -16,8 +24,11 @@ import * as THREE from 'three';
 
 import { BUILDING_LOD, STREAMING, WORLD_PATH } from '../config/game.config.js';
 import { chunkDistance, chunkIndexOf, chunkKey, parseChunkKey } from '../shared/chunks.js';
+import { createPolygonIndex } from '../shared/polygon-index.js';
+import { parseRegionHeader, REGION_HEADER_BYTES, regionOf } from '../shared/region-pack.js';
 import { createFootprintGrid } from './footprint-grid.js';
 import { createWorldMaterials } from './materials.js';
+import { OUTSIDE_COLOR } from './palette.js';
 
 /** Opacity a building drops to while it blocks the view of the player. */
 const OCCLUSION_OPACITY = 0.22;
@@ -28,13 +39,35 @@ const OCCLUSION_LAMBDA = 11;
  */
 export const createChunkManager = ({ scene, physics, manifest }) => {
   const { chunkSize } = manifest;
+  if (manifest.layout?.type !== 'regions') {
+    throw new Error('Este mundo está en un formato antiguo: regenéralo con npm run world:cantabria (o world:demo)');
+  }
   const basePath = `${import.meta.env.BASE_URL}${WORLD_PATH}`;
-  /** Worlds built before the binary format have no `format` and are JSON. */
-  const chunkFormat = manifest.format === 'bin' ? 'bin' : 'json';
+  const chunkFormat = manifest.format === 'json' ? 'json' : 'bin';
   const materials = createWorldMaterials();
 
-  /** Chunks the pipeline actually produced. */
-  const available = new Set(manifest.chunks.map((entry) => entry.key));
+  /** Regions the pipeline wrote; anything else is outside the world. */
+  const knownRegions = new Set(manifest.regions);
+  /** @type {Map<string, { state: 'loading' | 'ready' | 'failed', table: import('../shared/region-pack.js').RegionTable | null }>} */
+  const regions = new Map();
+  /** Bumped when a region's table arrives: chunks that were unknown can now be queued. */
+  let regionsVersion = 0;
+  let wantedVersion = -1;
+
+  /** The border the player and the horde cannot cross; worlds without one are open. */
+  const border = manifest.boundary
+    ? createPolygonIndex([...manifest.boundary.outers, ...manifest.boundary.inners])
+    : null;
+
+  // Beyond the border there is nothing to stream: a plane follows the player so
+  // the edge of the world reads as sea instead of the sky showing through.
+  const outside = new THREE.Mesh(
+    new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: OUTSIDE_COLOR }),
+  );
+  outside.position.y = -0.05;
+  outside.visible = border !== null;
+  scene.add(outside);
 
   /** @type {Map<string, any>} key -> chunk record */
   const chunks = new Map();
@@ -42,22 +75,29 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
   let footprintVersion = 0;
   /** Ready records around the last queried chunk: queries come in bursts from the same area. */
   const footprintCache = { cx: NaN, cz: NaN, version: -1, records: /** @type {any[]} */ ([]) };
-  /** Keys queued for download, nearest first. */
+  /** Keys queued for download, best first. */
   let fetchQueue = [];
-  let activeFetches = 0;
+  /** Chunks requested from the workers and not answered yet. */
+  let chunksInFlight = 0;
   /** Built chunks waiting for their GPU upload slot. */
   const uploadQueue = [];
-  /** @type {Map<number, string>} */
-  const pendingBuilds = new Map();
-  let nextRequestId = 1;
+  /** @type {Map<number, { slot: { worker: Worker, jobs: number }, keys: Set<string> }>} */
+  const jobs = new Map();
+  let nextJobId = 1;
 
+  const workerCount = Math.min(
+    STREAMING.MAX_WORKERS,
+    Math.max(STREAMING.MIN_WORKERS, (navigator.hardwareConcurrency ?? 4) - 2),
+  );
   const workers = [];
-  for (let i = 0; i < STREAMING.WORKER_COUNT; i += 1) {
+  for (let i = 0; i < workerCount; i += 1) {
     const worker = new Worker(new URL('./chunk-worker.js', import.meta.url), { type: 'module' });
     worker.onmessage = (event) => onWorkerMessage(event.data);
-    workers.push(worker);
+    workers.push({ worker, jobs: 0 });
   }
-  let nextWorker = 0;
+
+  /** Smoothed walking velocity, to load ahead of the player. */
+  const motion = { x: 0, z: 0, lastX: NaN, lastZ: NaN, lastTime: 0 };
 
   const stats = { ready: 0, loading: 0, withPhysics: 0, triangles: 0, buildings: 0 };
   /** Whether the simplified building meshes are the ones drawn (camera zoomed out). */
@@ -152,20 +192,70 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     footprintVersion += 1;
   };
 
+  const regionUrl = (key) => `${basePath}/regions/${key}.pack`;
+
   /**
-   * @param {{ requestId: number, built?: any, error?: string }} message
+   * Fetches a region's table of contents: one small range request.
+   * @param {string} key
+   */
+  const loadRegion = async (key) => {
+    const region = { state: 'loading', table: null };
+    regions.set(key, region);
+    try {
+      const response = await fetch(regionUrl(key), { headers: { Range: `bytes=0-${REGION_HEADER_BYTES - 1}` } });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      // A server without Range support sends the whole pack; the head is the same.
+      const buffer = await response.arrayBuffer();
+      region.table = parseRegionHeader(buffer.slice(0, REGION_HEADER_BYTES));
+      region.state = 'ready';
+    } catch (error) {
+      console.error(`[aftermap] no se pudo leer la región ${key}: ${error.message}`);
+      region.state = 'failed';
+    }
+    regionsVersion += 1;
+  };
+
+  /**
+   * Where a chunk's bytes are.
+   * @param {number} cx
+   * @param {number} cz
+   * @returns {{ regionKey: string, offset: number, length: number } | null | undefined}
+   *   null when there is no chunk there, undefined while its region is still unknown
+   */
+  const locate = (cx, cz) => {
+    const { key, slot } = regionOf(cx, cz);
+    if (!knownRegions.has(key)) return null;
+    const region = regions.get(key);
+    if (!region) {
+      loadRegion(key);
+      return undefined;
+    }
+    if (region.state === 'loading') return undefined;
+    if (region.state === 'failed') return null;
+    const entry = region.table.entry(slot);
+    return entry ? { regionKey: key, gzip: region.table.gzip, ...entry } : null;
+  };
+
+  /**
+   * @param {{ jobId: number, key?: string, built?: any, error?: string, cancelled?: boolean, done?: boolean }} message
    */
   const onWorkerMessage = (message) => {
-    const key = pendingBuilds.get(message.requestId);
-    pendingBuilds.delete(message.requestId);
-    if (!key) return;
+    const job = jobs.get(message.jobId);
+    if (message.done) {
+      if (job) job.slot.jobs -= 1;
+      jobs.delete(message.jobId);
+      return;
+    }
 
-    const record = chunks.get(key);
-    if (!record || record.state === 'disposed') return;
+    chunksInFlight -= 1;
+    const record = chunks.get(message.key);
+    if (!record || record.jobId !== message.jobId || record.state !== 'fetching') return;
 
     if (message.error) {
-      console.error(`[aftermap] chunk ${key}: ${message.error}`);
-      chunks.delete(key);
+      if (!message.cancelled) console.error(`[aftermap] chunk ${message.key}: ${message.error}`);
+      // Not retried this session: a broken chunk would otherwise be requested
+      // again every time the player crosses into a new cell.
+      record.state = message.cancelled ? 'queued' : 'failed';
       return;
     }
 
@@ -174,42 +264,67 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
   };
 
   /**
-   * @param {string} key
+   * Sends the next chunk of the queue to a worker, together with the queued
+   * neighbours that follow it in the same row of its region pack.
+   * @returns {boolean} whether something was sent
    */
-  const requestBuild = (key, chunkData) => {
-    const requestId = nextRequestId;
-    nextRequestId += 1;
-    pendingBuilds.set(requestId, key);
-
-    const worker = workers[nextWorker];
-    nextWorker = (nextWorker + 1) % workers.length;
-    // A binary chunk is handed over, not copied; the worker decodes it.
-    const transfer = chunkData instanceof ArrayBuffer ? [chunkData] : [];
-    worker.postMessage({ requestId, chunk: chunkData, chunkSize }, transfer);
-  };
-
-  /**
-   * @param {string} key
-   */
-  const fetchChunk = async (key) => {
-    activeFetches += 1;
-    try {
-      const response = await fetch(`${basePath}/chunks/${key}.${chunkFormat}`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      // Binary chunks are parsed in the worker; JSON (debug worlds) still here.
-      const data = chunkFormat === 'bin' ? await response.arrayBuffer() : await response.json();
-
-      const record = chunks.get(key);
-      if (!record || record.state === 'disposed') return;
-
-      record.state = 'building';
-      requestBuild(key, data);
-    } catch (error) {
-      console.error(`[aftermap] no se pudo cargar el chunk ${key}: ${error.message}`);
-      chunks.delete(key);
-    } finally {
-      activeFetches -= 1;
+  const dispatchNext = () => {
+    let first = null;
+    while (fetchQueue.length > 0 && !first) {
+      const record = chunks.get(fetchQueue.shift());
+      if (record?.state === 'queued') first = record;
     }
+    if (!first) return false;
+
+    const [cx, cz] = parseChunkKey(first.key);
+    const batch = [first];
+    const maxBatch = Math.min(STREAMING.MAX_CHUNKS_PER_REQUEST, STREAMING.MAX_CHUNKS_IN_FLIGHT - chunksInFlight);
+    // Walk the row both ways while the next chunk is queued and contiguous in the file.
+    for (const step of [1, -1]) {
+      let edge = first;
+      for (let x = cx + step; batch.length < maxBatch; x += step) {
+        const next = chunks.get(chunkKey(x, cz));
+        if (next?.state !== 'queued' || next.location.regionKey !== first.location.regionKey) break;
+        const contiguous =
+          step > 0
+            ? next.location.offset === edge.location.offset + edge.location.length
+            : next.location.offset + next.location.length === edge.location.offset;
+        if (!contiguous) break;
+        if (step > 0) batch.push(next);
+        else batch.unshift(next);
+        edge = next;
+      }
+    }
+
+    const start = batch[0].location.offset;
+    const last = batch[batch.length - 1].location;
+    const jobId = nextJobId;
+    nextJobId += 1;
+    const slot = workers.reduce((best, candidate) => (candidate.jobs < best.jobs ? candidate : best));
+    slot.jobs += 1;
+    jobs.set(jobId, { slot, keys: new Set(batch.map((record) => record.key)) });
+    for (const record of batch) {
+      record.state = 'fetching';
+      record.jobId = jobId;
+    }
+    chunksInFlight += batch.length;
+
+    slot.worker.postMessage({
+      type: 'load',
+      jobId,
+      url: regionUrl(first.location.regionKey),
+      start,
+      end: last.offset + last.length,
+      gzip: first.location.gzip,
+      format: chunkFormat,
+      chunkSize,
+      parts: batch.map((record) => ({
+        key: record.key,
+        offset: record.location.offset - start,
+        length: record.location.length,
+      })),
+    });
+    return true;
   };
 
   /**
@@ -226,6 +341,13 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     }
     if (record.hasPhysics) physics.removeChunk(key);
 
+    // A request whose chunks are all gone is cancelled while still downloading.
+    if (record.state === 'fetching') {
+      const job = jobs.get(record.jobId);
+      job?.keys.delete(key);
+      if (job && job.keys.size === 0) job.slot.worker.postMessage({ type: 'cancel', jobId: record.jobId });
+    }
+
     record.state = 'disposed';
     chunks.delete(key);
     footprintVersion += 1;
@@ -234,13 +356,16 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
   /**
    * @param {string} key
    * @param {boolean} wanted
+   * @param {{ adds: number }} budget trimeshes still allowed this frame
    */
-  const syncPhysics = (key, wanted) => {
+  const syncPhysics = (key, wanted, budget) => {
     const record = chunks.get(key);
     if (!record || record.state !== 'ready') return;
 
     if (wanted && !record.hasPhysics && record.collision?.indices.length) {
-      physics.addChunk(key, record.collision.vertices, record.collision.indices);
+      if (budget.adds <= 0) return;
+      budget.adds -= 1;
+      physics.addChunk(key, record.collision.vertices, record.collision.indices, record.collision.corner);
       record.hasPhysics = true;
     } else if (!wanted && record.hasPhysics) {
       physics.removeChunk(key);
@@ -253,48 +378,98 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
   let lastCell = null;
 
   /**
+   * Rebuilds the download queue around the player: what is wanted, in which
+   * order, and what to forget.
+   * @param {number} cx
+   * @param {number} cz
+   * @param {number} x
+   * @param {number} z
+   */
+  const refreshWanted = (cx, cz, x, z) => {
+    const speed = Math.hypot(motion.x, motion.z);
+    const dirX = speed > 1 ? motion.x / speed : 0;
+    const dirZ = speed > 1 ? motion.z / speed : 0;
+
+    const wanted = [];
+    const wantedKeys = new Set();
+    for (let dx = -STREAMING.LOAD_RADIUS; dx <= STREAMING.LOAD_RADIUS; dx += 1) {
+      for (let dz = -STREAMING.LOAD_RADIUS; dz <= STREAMING.LOAD_RADIUS; dz += 1) {
+        const location = locate(cx + dx, cz + dz);
+        if (!location) continue; // nothing there, or its region is still unknown
+        const key = chunkKey(cx + dx, cz + dz);
+        wantedKeys.add(key);
+        const record = chunks.get(key);
+        if (record && record.state !== 'queued') continue;
+
+        // Nearest first; at the same distance, the ones ahead of the player.
+        const toX = (cx + dx + 0.5) * chunkSize - x;
+        const toZ = (cz + dz + 0.5) * chunkSize - z;
+        const distance = Math.hypot(toX, toZ);
+        const ahead = distance > 0 ? Math.max(0, (toX * dirX + toZ * dirZ) / distance) : 0;
+        wanted.push({ key, location, score: distance * (1 - STREAMING.AHEAD_BIAS * ahead) });
+      }
+    }
+
+    // Queued chunks the player has walked away from are simply forgotten.
+    for (const [key, record] of chunks) {
+      if (record.state === 'queued' && !wantedKeys.has(key)) chunks.delete(key);
+    }
+
+    wanted.sort((a, b) => a.score - b.score);
+    fetchQueue = wanted.map((entry) => entry.key);
+    for (const entry of wanted) {
+      if (!chunks.has(entry.key)) chunks.set(entry.key, { key: entry.key, state: 'queued', location: entry.location });
+    }
+
+    for (const key of [...chunks.keys()]) {
+      const [kx, kz] = parseChunkKey(key);
+      if (chunkDistance(kx, kz, cx, cz) > STREAMING.UNLOAD_RADIUS) disposeChunk(key);
+    }
+  };
+
+  /**
    * @param {number} x player world x
    * @param {number} z player world z
-   * @param {number} [maxUploads] GPU uploads allowed this call (boot raises it)
+   * @param {{ boot?: boolean }} [options] boot: no frame budgets, upload as fast as chunks arrive
    */
-  const update = (x, z, maxUploads = STREAMING.MAX_UPLOADS_PER_FRAME) => {
+  const update = (x, z, { boot = false } = {}) => {
     const cx = chunkIndexOf(x, chunkSize);
     const cz = chunkIndexOf(z, chunkSize);
 
-    if (!lastCell || lastCell[0] !== cx || lastCell[1] !== cz) {
+    const now = performance.now();
+    if (Number.isFinite(motion.lastX)) {
+      const dt = Math.max(1e-3, (now - motion.lastTime) / 1000);
+      const blend = Math.min(1, dt * 4);
+      motion.x += ((x - motion.lastX) / dt - motion.x) * blend;
+      motion.z += ((z - motion.lastZ) / dt - motion.z) * blend;
+    }
+    motion.lastX = x;
+    motion.lastZ = z;
+    motion.lastTime = now;
+
+    if (!lastCell || lastCell[0] !== cx || lastCell[1] !== cz || wantedVersion !== regionsVersion) {
       lastCell = [cx, cz];
-
-      // Wanted set, nearest first: the ground under the player matters most.
-      const wanted = [];
-      for (let dx = -STREAMING.LOAD_RADIUS; dx <= STREAMING.LOAD_RADIUS; dx += 1) {
-        for (let dz = -STREAMING.LOAD_RADIUS; dz <= STREAMING.LOAD_RADIUS; dz += 1) {
-          const key = chunkKey(cx + dx, cz + dz);
-          if (!available.has(key) || chunks.has(key)) continue;
-          wanted.push({ key, distance: Math.max(Math.abs(dx), Math.abs(dz)) });
-        }
-      }
-      wanted.sort((a, b) => a.distance - b.distance);
-
-      fetchQueue = wanted.map((entry) => entry.key);
-      for (const key of fetchQueue) chunks.set(key, { key, state: 'queued' });
-
-      for (const key of [...chunks.keys()]) {
-        const [kx, kz] = parseChunkKey(key);
-        if (chunkDistance(kx, kz, cx, cz) > STREAMING.UNLOAD_RADIUS) disposeChunk(key);
-      }
+      wantedVersion = regionsVersion;
+      refreshWanted(cx, cz, x, z);
     }
 
-    while (activeFetches < STREAMING.MAX_CONCURRENT_FETCHES && fetchQueue.length > 0) {
-      const key = fetchQueue.shift();
-      const record = chunks.get(key);
-      if (!record || record.state !== 'queued') continue;
-      record.state = 'fetching';
-      fetchChunk(key);
+    while (chunksInFlight < STREAMING.MAX_CHUNKS_IN_FLIGHT && dispatchNext()) {
+      // keep dispatching
     }
 
-    for (let i = 0; i < maxUploads && uploadQueue.length > 0; i += 1) {
+    const uploadStarted = performance.now();
+    let uploads = 0;
+    while (
+      uploadQueue.length > 0 &&
+      (boot || uploads === 0 || performance.now() - uploadStarted < STREAMING.UPLOAD_BUDGET_MS)
+    ) {
       uploadChunk(uploadQueue.shift());
+      uploads += 1;
     }
+
+    // The ground under the player gets its colliders before anything else.
+    const budget = { adds: boot ? Infinity : STREAMING.MAX_PHYSICS_ADDS_PER_FRAME };
+    syncPhysics(chunkKey(cx, cz), true, budget);
 
     stats.ready = 0;
     stats.loading = 0;
@@ -305,15 +480,19 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     for (const record of chunks.values()) {
       if (record.state === 'ready') {
         const [kx, kz] = parseChunkKey(record.key);
-        syncPhysics(record.key, chunkDistance(kx, kz, cx, cz) <= STREAMING.PHYSICS_RADIUS);
+        syncPhysics(record.key, chunkDistance(kx, kz, cx, cz) <= STREAMING.PHYSICS_RADIUS, budget);
         stats.ready += 1;
         stats.triangles += record.triangles ?? 0;
         stats.buildings += record.meta?.length ?? 0;
         if (record.hasPhysics) stats.withPhysics += 1;
-      } else {
+      } else if (record.state !== 'failed') {
         stats.loading += 1;
       }
     }
+
+    // Snapped to a coarse grid: the plane is flat and uniform, moving it in
+    // small steps would only cost matrix updates.
+    if (border) outside.position.set(Math.round(x / 64) * 64, -0.05, Math.round(z / 64) * 64);
   };
 
   /**
@@ -324,9 +503,20 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
    * @returns {boolean}
    */
   const isReadyAt = (x, z) => {
-    const key = chunkKey(chunkIndexOf(x, chunkSize), chunkIndexOf(z, chunkSize));
-    return !available.has(key) || chunks.get(key)?.state === 'ready';
+    const cx = chunkIndexOf(x, chunkSize);
+    const cz = chunkIndexOf(z, chunkSize);
+    const location = locate(cx, cz);
+    if (location === undefined) return false;
+    return location === null || chunks.get(chunkKey(cx, cz))?.state === 'ready';
   };
+
+  /**
+   * Whether a point is inside the world's border (always, without one).
+   * @param {number} x
+   * @param {number} z
+   * @returns {boolean}
+   */
+  const isInWorld = (x, z) => (border ? border.contains(x, z) : true);
 
   /**
    * How many of the chunks within `radius` of a point are ready, and how many
@@ -334,23 +524,26 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
    * @param {number} x
    * @param {number} z
    * @param {number} radius
-   * @returns {{ ready: number, total: number }}
+   * @returns {{ ready: number, total: number, known: boolean }} known: false while
+   *   a region table in the area is still loading (total is not final yet)
    */
   const areaProgress = (x, z, radius) => {
     const cx = chunkIndexOf(x, chunkSize);
     const cz = chunkIndexOf(z, chunkSize);
     let ready = 0;
     let total = 0;
+    let known = true;
 
     for (let dx = -radius; dx <= radius; dx += 1) {
       for (let dz = -radius; dz <= radius; dz += 1) {
-        const key = chunkKey(cx + dx, cz + dz);
-        if (!available.has(key)) continue;
+        const location = locate(cx + dx, cz + dz);
+        if (location === undefined) known = false;
+        if (!location) continue;
         total += 1;
-        if (chunks.get(key)?.state === 'ready') ready += 1;
+        if (chunks.get(chunkKey(cx + dx, cz + dz))?.state === 'ready') ready += 1;
       }
     }
-    return { ready, total };
+    return { ready, total, known };
   };
 
   /**
@@ -492,7 +685,10 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
 
   const dispose = () => {
     for (const key of [...chunks.keys()]) disposeChunk(key);
-    for (const worker of workers) worker.terminate();
+    for (const { worker } of workers) worker.terminate();
+    scene.remove(outside);
+    outside.geometry.dispose();
+    outside.material.dispose();
     materials.dispose();
   };
 
@@ -512,6 +708,7 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     update,
     stats,
     isReadyAt,
+    isInWorld,
     areaProgress,
     pickables,
     featureAt,

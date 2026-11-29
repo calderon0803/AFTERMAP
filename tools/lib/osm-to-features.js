@@ -279,8 +279,28 @@ const areaKindOf = (tags) => {
 };
 
 /**
+ * Whether a way can become a building, a road or an area. Mirrors the Overpass
+ * query (overpass.js), so a PBF extract and Overpass yield the same features.
+ * `building:part` alone is left out, as Overpass leaves it out: the cadastre
+ * import maps every storey block of a building as a part on top of its
+ * outline, and drawing both doubles the triangles and makes them flicker.
+ * @param {Record<string, string>} tags
+ * @returns {boolean}
+ */
+export const isWantedWay = (tags) => Boolean(tags.building || tags.highway) || areaKindOf(tags) !== null;
+
+/**
+ * Multipolygon relations that can become buildings or areas.
+ * @param {Record<string, string>} tags
+ * @returns {boolean}
+ */
+export const isWantedRelation = (tags) =>
+  tags.type === 'multipolygon' && (Boolean(tags.building) || areaKindOf(tags) !== null);
+
+/**
  * Converts an Overpass JSON payload into intermediate features.
- * @param {{ elements: any[] }} osmJson
+ * `elements` may be any iterable, so a PBF extract can stream them through.
+ * @param {{ elements: Iterable<any> }} osmJson
  * @param {object} config world.config.json
  * @returns {{ buildings: any[], roads: any[], areas: any[] }}
  */

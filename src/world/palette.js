@@ -9,6 +9,8 @@
 export const SKY_COLOR = 0x9aa6ad;
 export const FOG_COLOR = 0x9aa6ad;
 export const GROUND_COLOR = 0x6b6f66;
+/** Beyond the region's border: mostly the Cantabrian sea, so a dark cold water. */
+export const OUTSIDE_COLOR = 0x2c3a40;
 
 /** Base colour per building use, as [r, g, b] in 0..1. */
 export const BUILDING_COLORS = {

@@ -5,17 +5,17 @@
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │ 2. GEOGRAFÍA (Node, offline)                                │
-│    Overpass / fichero / generador  →  entidades  →  chunks  │
+│    Geofabrik / Overpass / sintético → entidades → chunks    │
 │    tools/  ·  salida: public/world/                         │
 └─────────────────────────────┬───────────────────────────────┘
-                              │ ficheros estáticos (manifest + chunks)
+                              │ ficheros estáticos (manifest + regiones)
 ┌─────────────────────────────▼───────────────────────────────┐
 │ NAVEGADOR                                                   │
 │                                                             │
-│  ┌────────────────┐  chunk binario ┌──────────────────────┐ │
-│  │ chunk-manager  │ ─────────────► │ chunk-worker (xN)    │ │
-│  │ (qué existe    │ ◄───────────── │ geometry-builder     │ │
-│  │  ahora mismo)  │  typed arrays  │ (extrusión, cintas)  │ │
+│  ┌────────────────┐ bytes a pedir  ┌──────────────────────┐ │
+│  │ chunk-manager  │ ─────────────► │ chunk-worker (2-4)   │ │
+│  │ (qué existe    │ ◄───────────── │ Range, gzip, decode, │ │
+│  │  ahora mismo)  │  typed arrays  │ geometry-builder     │ │
 │  └───┬────────┬───┘                └──────────────────────┘ │
 │      │        │                                             │
 │      ▼        ▼                                             │
@@ -96,9 +96,13 @@ Tres radios, en `src/config/game.config.js`:
 El coste de física **no crece con el mundo**, crece con el radio activo. Lo mismo vale para
 el render: el número de draw calls depende del radio, no del tamaño de la ciudad.
 
-## Qué produce el worker
+## Qué hace el worker
 
-Por chunk, en un solo mensaje con buffers transferidos (sin copia):
+El gestor de chunks solo decide qué bytes hacen falta (la tabla de cada región dice dónde
+está cada chunk) y se lo encarga a un worker: este hace la petición HTTP Range al paquete
+de región, descomprime el gzip, decodifica y construye la geometría. Varios chunks
+contiguos de una fila viajan en una petición, y una petición cuyos chunks ya no hacen
+falta se cancela. Por chunk devuelve, en un mensaje con buffers transferidos (sin copia):
 
 | Salida | Para qué |
 |---|---|

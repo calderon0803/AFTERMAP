@@ -113,6 +113,7 @@ export const createGame = async ({ canvas, hud }) => {
   const minimap = createMinimap(
     /** @type {HTMLCanvasElement} */ (document.getElementById('minimap')),
     manifest.chunkSize,
+    manifest.boundary,
   );
 
   const transport = createLocalTransport();
@@ -219,17 +220,17 @@ export const createGame = async ({ canvas, hud }) => {
   await new Promise((resolve) => {
     const pump = () => {
       // Boot is not frame-budget bound: upload as fast as the chunks arrive.
-      chunkManager.update(startPoint.x, startPoint.z, 16);
-      const { ready, total } = chunkManager.areaProgress(
+      chunkManager.update(startPoint.x, startPoint.z, { boot: true });
+      const { ready, total, known } = chunkManager.areaProgress(
         startPoint.x,
         startPoint.z,
         STREAMING.PHYSICS_RADIUS,
       );
       hud.setBoot(
-        `Construyendo geometría… ${ready}/${total} chunks`,
-        0.55 + 0.45 * (total === 0 ? 1 : ready / total),
+        known ? `Construyendo geometría… ${ready}/${total} chunks` : 'Leyendo el índice de la región…',
+        0.55 + 0.45 * (total === 0 ? (known ? 1 : 0) : ready / total),
       );
-      if (ready >= total) {
+      if (known && ready >= total) {
         resolve();
         return;
       }
@@ -307,6 +308,9 @@ export const createGame = async ({ canvas, hud }) => {
   /** @type {any} */
   let lootState = { state: 'idle' };
 
+  /** Last position inside the world's border. */
+  const lastInside = { x: startPoint.x, z: startPoint.z };
+
   const fixedUpdate = (step) => {
     clock += step;
     const command = input.sampleCommand();
@@ -318,6 +322,21 @@ export const createGame = async ({ canvas, hud }) => {
 
     const position = player.simulationPosition();
     if (position.y < FALL_LIMIT) player.teleport(manifest.spawn);
+
+    // The border of the world (Cantabria) cannot be crossed: slide along it
+    // by keeping whichever axis of the move stays inside.
+    if (!chunkManager.isInWorld(position.x, position.z)) {
+      const [x, z] = chunkManager.isInWorld(position.x, lastInside.z)
+        ? [position.x, lastInside.z]
+        : chunkManager.isInWorld(lastInside.x, position.z)
+          ? [lastInside.x, position.z]
+          : [lastInside.x, lastInside.z];
+      player.constrainTo(x, z);
+    }
+    lastInside.x = position.x;
+    lastInside.z = position.z;
+    // Keep physics space centred near the player (float32 precision, see physics-world.js).
+    physics.rebase(position.x, position.z);
 
     if (player.isDead()) {
       if (player.respawnIn() === 0) {

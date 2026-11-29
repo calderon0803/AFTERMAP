@@ -9,22 +9,39 @@
  *   node tools/build-world.js --source demo
  *   node tools/build-world.js --source overpass
  *   node tools/build-world.js --source file --input data/raw/santander.json
+ *   node tools/build-world.js --source geofabrik --config config/cantabria.config.json
+ *   node tools/build-world.js --source pbf --input data/raw/x.osm.pbf --config ...
  *
- * Chunks are written in the binary format (src/shared/chunk-codec.js). Pass
+ * `geofabrik` downloads the regional extract named in the config (once, to
+ * data/raw/) and reads it like `pbf`. With a `boundary` in the config, the
+ * world is cut to that administrative border.
+ *
+ * Chunks are written in the binary format (src/shared/chunk-codec.js), packed
+ * by region and gzip-compressed (src/shared/region-pack.js). Pass
  * `--format json` for human-readable chunks while debugging the pipeline; the
  * game reads either, as the manifest says.
  */
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import { CHUNK_FORMAT_VERSION, encodeChunk } from '../src/shared/chunk-codec.js';
 import { createProjector } from '../src/shared/projection.js';
+import { encodeRegionPack, REGION_PACK_VERSION, REGION_SIZE, regionOf } from '../src/shared/region-pack.js';
+import { buildBoundary, simplifiedBoundary } from './lib/boundary.js';
 import { chunkFeatures } from './lib/chunker.js';
-import { osmToFeatures } from './lib/osm-to-features.js';
+import { isWantedRelation, isWantedWay, osmToFeatures } from './lib/osm-to-features.js';
+import { readOsmPbf } from './lib/pbf-reader.js';
 import { generateSyntheticCity } from './lib/synthetic-city.js';
 import { fetchOverpass } from './lib/overpass.js';
+
+/** Tolerance of the border outline the game receives, in meters. */
+const BOUNDARY_TOLERANCE = 8;
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -100,19 +117,82 @@ const findSpawn = (chunks) => {
 };
 
 /**
+ * Downloads the configured Geofabrik extract unless it is already on disk.
+ * @param {object} config
+ * @returns {Promise<string>} path of the .osm.pbf, relative to the project
+ */
+const ensureExtract = async (config) => {
+  const { url, file } = config.geofabrik ?? {};
+  if (!url || !file) throw new Error('La configuración no tiene "geofabrik": { "url", "file" }');
+  const target = resolve(PROJECT_ROOT, file);
+  try {
+    await access(target);
+    console.log(`[aftermap] extracto ya descargado: ${file} (bórralo para actualizarlo)`);
+    return file;
+  } catch {
+    // not there yet
+  }
+  console.log(`[aftermap] descargando ${url}`);
+  await mkdir(dirname(target), { recursive: true });
+  const response = await fetch(url, { headers: { 'User-Agent': 'aftermap-world-pipeline/0.1' } });
+  if (!response.ok || !response.body) throw new Error(`Geofabrik respondió HTTP ${response.status}`);
+  // Written under a temporary name: an interrupted download must not look complete.
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(`${target}.part`));
+  await rename(`${target}.part`, target);
+  return file;
+};
+
+/**
+ * Whether a relation is the configured border.
+ * @param {object} config
+ * @returns {(tags: Record<string, string>, id?: number) => boolean}
+ */
+const borderMatcher = (config) => {
+  const wanted = config.boundary;
+  if (!wanted) return () => false;
+  return (tags) =>
+    tags.boundary === 'administrative' &&
+    (wanted.adminLevel === undefined || tags.admin_level === String(wanted.adminLevel)) &&
+    tags.name === wanted.name;
+};
+
+/**
  * @param {string} source
  * @param {object} config
  * @param {import('../src/shared/projection.js').Projector} projector
  * @param {string | undefined} inputPath
+ * @returns {Promise<{ features: any, boundary: import('./lib/boundary.js').Boundary | null }>}
  */
 const loadFeatures = async (source, config, projector, inputPath) => {
   if (source === 'demo') {
-    return generateSyntheticCity(config, projector);
+    return { features: generateSyntheticCity(config, projector), boundary: null };
   }
 
   if (source === 'overpass') {
     const osmJson = await fetchOverpass(config);
-    return osmToFeatures(osmJson, config);
+    return { features: osmToFeatures(osmJson, config), boundary: null };
+  }
+
+  if (source === 'pbf' || source === 'geofabrik') {
+    const file = source === 'geofabrik' ? await ensureExtract(config) : inputPath;
+    if (!file) throw new Error('--source pbf necesita --input <ruta al .osm.pbf>');
+    const isBorder = borderMatcher(config);
+    const startedAt = Date.now();
+    const osm = await readOsmPbf(resolve(PROJECT_ROOT, file), {
+      keepWay: isWantedWay,
+      keepRelation: (tags) => isWantedRelation(tags) || isBorder(tags),
+      log: (message) => console.log(`[aftermap] pbf (${((Date.now() - startedAt) / 1000).toFixed(1)} s): ${message}`),
+    });
+
+    let boundary = null;
+    if (config.boundary) {
+      const [relation] = osm.relationsWhere(isBorder);
+      if (!relation) throw new Error(`No está la frontera "${config.boundary.name}" en ${file}`);
+      boundary = buildBoundary(relation, projector);
+      const vertices = boundary.outers.reduce((sum, ring) => sum + ring.length / 2, 0);
+      console.log(`[aftermap] frontera: relación ${relation.id}, ${boundary.outers.length} anillos, ${vertices} vértices`);
+    }
+    return { features: osmToFeatures({ elements: osm.elements() }, config), boundary };
   }
 
   if (source === 'file') {
@@ -125,7 +205,7 @@ const loadFeatures = async (source, config, projector, inputPath) => {
     }
   }
 
-  throw new Error(`Fuente desconocida: ${source}. Usa demo | overpass | file.`);
+  throw new Error(`Fuente desconocida: ${source}. Usa demo | overpass | file | pbf | geofabrik.`);
 };
 
 const main = async () => {
@@ -137,7 +217,7 @@ const main = async () => {
 
   const config = JSON.parse(await readFile(configPath, 'utf8'));
   const outputDir = resolve(PROJECT_ROOT, String(args.out ?? config.outputDir));
-  const chunksDir = join(outputDir, 'chunks');
+  const regionsDir = join(outputDir, 'regions');
 
   const projector = createProjector(config.origin.lat, config.origin.lon);
 
@@ -145,40 +225,35 @@ const main = async () => {
   console.log(`[aftermap] origen: ${config.origin.lat}, ${config.origin.lon}`);
 
   const startedAt = Date.now();
-  const features = await loadFeatures(source, config, projector, args.input && String(args.input));
-  const { chunks, bounds, stats } = chunkFeatures(features, projector, config);
+  const { features, boundary } = await loadFeatures(source, config, projector, args.input && String(args.input));
+  const { chunks, bounds, stats } = chunkFeatures(features, projector, config, boundary);
 
   if (chunks.size === 0) throw new Error('El pipeline no ha producido ningún chunk.');
 
   await rm(outputDir, { recursive: true, force: true });
-  await mkdir(chunksDir, { recursive: true });
+  await mkdir(regionsDir, { recursive: true });
 
-  let bytes = 0;
-  const index = [];
-
+  // Encode every chunk, then pack them by region.
+  let rawBytes = 0;
+  let packedBytes = 0;
+  /** @type {Map<string, { rx: number, rz: number, entries: { slot: number, bytes: Uint8Array }[] }>} */
+  const regions = new Map();
   for (const chunk of chunks.values()) {
-    if (format === 'bin') {
-      const payload = new Uint8Array(encodeChunk(chunk, config.chunkSize));
-      bytes += payload.byteLength;
-      await writeFile(join(chunksDir, `${chunk.key}.bin`), payload);
-    } else {
-      const payload = JSON.stringify(chunk);
-      bytes += Buffer.byteLength(payload);
-      await writeFile(join(chunksDir, `${chunk.key}.json`), payload, 'utf8');
-    }
-    index.push({
-      key: chunk.key,
-      cx: chunk.cx,
-      cz: chunk.cz,
-      counts: {
-        buildings: chunk.buildings.length,
-        roads: chunk.roads.length,
-        areas: chunk.areas.length,
-      },
-    });
+    const raw =
+      format === 'bin'
+        ? new Uint8Array(encodeChunk(chunk, config.chunkSize))
+        : new TextEncoder().encode(JSON.stringify(chunk));
+    rawBytes += raw.byteLength;
+    const bytes = gzipSync(raw, { level: 9 });
+    const { rx, rz, key, slot } = regionOf(chunk.cx, chunk.cz);
+    if (!regions.has(key)) regions.set(key, { rx, rz, entries: [] });
+    regions.get(key).entries.push({ slot, bytes });
   }
-
-  index.sort((a, b) => a.cz - b.cz || a.cx - b.cx);
+  for (const [key, region] of regions) {
+    const pack = encodeRegionPack(region.rx, region.rz, region.entries, true);
+    packedBytes += pack.byteLength;
+    await writeFile(join(regionsDir, `${key}.pack`), pack);
+  }
 
   const manifest = {
     name: config.name,
@@ -187,21 +262,27 @@ const main = async () => {
     generatedAt: new Date().toISOString(),
     origin: config.origin,
     chunkSize: config.chunkSize,
-    // How chunks/<key>.<format> are encoded; worlds without it are JSON.
+    // How each chunk payload is encoded.
     format,
     formatVersion: format === 'bin' ? CHUNK_FORMAT_VERSION : undefined,
+    // Where the chunks are: regions/<rx>_<rz>.pack (src/shared/region-pack.js).
+    layout: { type: 'regions', version: REGION_PACK_VERSION, regionSize: REGION_SIZE, compression: 'gzip' },
+    regions: [...regions.keys()].sort(),
     bounds,
+    // The border the player cannot cross; absent for worlds without one.
+    boundary: boundary ? simplifiedBoundary(boundary, BOUNDARY_TOLERANCE) : null,
     spawn: findSpawn(chunks),
     stats,
-    chunks: index,
   };
 
-  await writeFile(join(outputDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  await writeFile(join(outputDir, 'manifest.json'), JSON.stringify(manifest), 'utf8');
 
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+  const mb = (value) => (value / 1024 / 1024).toFixed(2);
   console.log(
     `[aftermap] ${stats.buildings} edificios, ${stats.roads} viales, ${stats.areas} áreas ` +
-      `-> ${chunks.size} chunks de ${config.chunkSize} m en ${format} (${(bytes / 1024 / 1024).toFixed(2)} MB) en ${seconds} s`,
+      `-> ${chunks.size} chunks de ${config.chunkSize} m en ${regions.size} regiones, ${format} ` +
+      `(${mb(rawBytes)} MB, ${mb(packedBytes)} MB comprimido) en ${seconds} s`,
   );
   console.log(`[aftermap] spawn: ${manifest.spawn.x.toFixed(1)}, ${manifest.spawn.z.toFixed(1)}`);
   console.log(`[aftermap] salida: ${outputDir}`);
