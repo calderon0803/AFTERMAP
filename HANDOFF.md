@@ -29,17 +29,24 @@ Hace falta **Node 22.6 o superior**: el pipeline es TypeScript y Node lo ejecuta
 `public/world/` **no está versionado**: es salida del pipeline y se regenera. Si falta,
 la pantalla de carga lo dice con el comando exacto.
 
-Controles: en el propio HUD, abajo. Resumen: `WASD` moverse, `Shift` correr,
-`Espacio` saltar, `F` mantener para registrar un edificio, **clic izquierdo** atacar,
-`1-5`/`R` arma, `H` vendas, `C` comer, `B` beber, `G` fortificar refugio,
-`Q`/`E` girar la cámara, rueda zoom,
-**clic derecho** inspeccionar un edificio, `F3` sombras.
+Controles: `F1` abre la hoja de controles (se abre sola en la primera partida y pausa el
+juego). Resumen: `WASD` moverse, `Shift` correr, `Espacio` saltar, `F` mantener para
+registrar un edificio, **clic izquierdo** atacar, `1-5`/`R` arma, `H` vendas, `C` comer,
+`B` beber, `G` fortificar refugio, `Q`/`E` girar la cámara, rueda zoom, **clic derecho**
+inspeccionar un edificio, `F3` datos técnicos (fps, chunks, GPU, posición), `F4` sombras.
+
+**HUD** (`index.html`, `src/ui/hud.ts`, `src/ui/styles.css`), pensado para el jugador:
+abajo a la izquierda salud, hambre y sed, cada una con la tecla que la arregla y cuántas
+unidades quedan (la tecla parpadea si el valor está bajo y tienes con qué); abajo en el
+centro el aviso de lo que puedes hacer aquí (con la tecla dibujada) y la barra de armas
+con su número; abajo a la derecha la mochila y el refugio; arriba a la derecha el minimapa
+con su leyenda y la atribución. Lo técnico no se ve hasta `F3`.
 
 **Necesita aceleración por hardware en el navegador.** Sin ella, WebGL se dibuja con el
 procesador (SwiftShader, WARP) y el juego cae por debajo de 30 fps hasta en una RTX 3070
 que con aceleración pasa de 120. El juego lo detecta al arrancar (`detectGpu` en
-`src/engine/renderer.ts`): la fila **GPU** del HUD dice «sin aceleración» en rojo, avisa
-en el registro y aplica `RENDER.SOFTWARE` (resolución 0,75, sin MSAA ni sombras). Si
+`src/engine/renderer.ts`): la fila **GPU** del panel `F3` dice «sin aceleración» en rojo,
+avisa en el registro y aplica `RENDER.SOFTWARE` (resolución 0,75, sin MSAA ni sombras). Si
 alguien dice que va lento, mira esa fila antes que el código.
 
 ## 3. Decisiones ya tomadas (no las revisites sin motivo)

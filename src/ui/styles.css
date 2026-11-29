@@ -1,18 +1,30 @@
-/* AFTERMAP user interface (layer 5): plain DOM over the canvas, no framework. */
+/* AFTERMAP user interface (layer 5): plain DOM over the canvas, no framework.
+ *
+ *   score ............ log ............ map
+ *   (debug, building)                   (debug)
+ *   vitals ....... prompt/hotbar ...... backpack
+ */
 
 :root {
-  --ui-bg: rgba(16, 18, 17, 0.72);
+  --ui-bg: rgba(16, 18, 17, 0.74);
   --ui-border: rgba(214, 206, 185, 0.18);
   --ui-text: #ddd8c8;
   --ui-muted: #8d8b80;
   --ui-accent: #d2762f;
   --ui-danger: #c6483a;
   --ui-good: #7fa05a;
-  --ui-font: 12px/1.45 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --ui-home: #7fa05a;
+  --ui-font: 13px/1.45 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --ui-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Panels set their own display; hidden must still win. */
+[hidden] {
+  display: none !important;
 }
 
 html,
@@ -37,7 +49,7 @@ body {
   inset: 0;
   pointer-events: none;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: minmax(0, auto) 1fr minmax(0, auto);
   grid-template-rows: auto 1fr auto;
   gap: 12px;
   padding: 12px;
@@ -46,17 +58,10 @@ body {
 .panel {
   background: var(--ui-bg);
   border: 1px solid var(--ui-border);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 10px 12px;
   backdrop-filter: blur(6px);
   pointer-events: auto;
-}
-
-.panel > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  white-space: nowrap;
 }
 
 .panel span {
@@ -76,34 +81,133 @@ body {
   text-transform: uppercase;
 }
 
-.panel--identity {
+.muted {
+  color: var(--ui-muted);
+}
+
+/* Keys, everywhere they are mentioned. */
+kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 0 5px;
+  margin: 0 1px;
+  border: 1px solid rgba(214, 206, 185, 0.35);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: rgba(214, 206, 185, 0.08);
+  color: var(--ui-text);
+  font: 600 11px/1.6 var(--ui-mono);
+  text-align: center;
+}
+
+/* --------------------------------------------------------------- score */
+
+.panel--score {
   grid-column: 1;
   grid-row: 1;
   align-self: start;
+  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  padding: 6px 12px;
 }
 
-.panel--identity h1 {
-  margin: 0;
-  font-size: 15px;
-  letter-spacing: 0.22em;
-  color: var(--ui-accent);
+.score {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
 }
 
-.panel--identity p {
-  margin: 4px 0 0;
-}
+/* ------------------------------------------------------------ map */
 
-.muted {
-  color: var(--ui-muted);
-  max-width: 280px;
-  white-space: normal;
-}
-
-.panel--stats {
+.top-right {
   grid-column: 3;
   grid-row: 1;
   align-self: start;
-  min-width: 190px;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.panel--minimap {
+  padding: 6px;
+}
+
+.panel--minimap canvas {
+  display: block;
+  border-radius: 4px;
+}
+
+.minimap__legend {
+  margin: 6px 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-left: 4px;
+}
+
+.dot--you {
+  background: var(--ui-accent);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  border-radius: 0;
+}
+
+.dot--zombie {
+  background: var(--ui-danger);
+}
+
+.dot--home {
+  background: var(--ui-home);
+}
+
+/* The data licence asks for it to be visible; it does not need to be loud. */
+.attribution {
+  margin: 0;
+  max-width: 220px;
+  text-align: right;
+  font-size: 10px;
+  color: rgba(214, 206, 185, 0.45);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+/* ------------------------------------------------- debug, building info */
+
+.panel--debug,
+.panel--feature {
+  min-width: 240px;
+}
+
+.panel--debug > div,
+.panel--feature > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  white-space: nowrap;
+  font: 12px/1.5 var(--ui-mono);
+}
+
+.panel--debug {
+  grid-column: 3;
+  grid-row: 2;
+  align-self: start;
+  justify-self: end;
+}
+
+.panel--debug small {
+  color: var(--ui-muted);
+  letter-spacing: 0;
 }
 
 /* GPU names are long; the full one is in the tooltip. */
@@ -117,30 +221,11 @@ body {
   color: var(--ui-danger);
 }
 
-.bottom-left {
-  grid-column: 1;
-  grid-row: 3;
-  align-self: end;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 248px;
-}
-
-.panel--minimap {
-  grid-column: 3;
-  grid-row: 2;
-  align-self: end;
-  justify-self: end;
-  padding: 6px;
-  line-height: 0;
-}
-
 .panel--feature {
   grid-column: 1;
   grid-row: 2;
   align-self: center;
-  min-width: 248px;
+  justify-self: start;
   position: relative;
 }
 
@@ -162,36 +247,37 @@ body {
 
 /* -------------------------------------------------------------- vitals */
 
-.vitals__row {
+.panel--vitals {
+  grid-column: 1;
+  grid-row: 3;
+  align-self: end;
+  justify-self: start;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vital__head {
   display: flex;
   justify-content: space-between;
-  gap: 18px;
+}
+
+.vital--health .vital__head b {
+  font-size: 15px;
 }
 
 .bar {
   height: 6px;
-  margin: 5px 0 8px;
+  margin: 3px 0 4px;
   background: rgba(214, 206, 185, 0.12);
   border-radius: 3px;
   overflow: hidden;
 }
 
-.bar--thin {
-  height: 4px;
-  margin: 3px 0 6px;
-}
-
-.vitals__needs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.vitals__shelter b {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.bar--health {
+  height: 10px;
+  border-radius: 4px;
 }
 
 .bar i {
@@ -207,40 +293,38 @@ body {
   transition: width 0.1s linear;
 }
 
-.vitals__slots {
+.vital__action {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.slot {
-  padding: 1px 6px;
-  border: 1px solid var(--ui-border);
-  border-radius: 3px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
   color: var(--ui-muted);
 }
 
-.slot--active {
-  border-color: var(--ui-accent);
-  color: var(--ui-accent);
-}
-
-/* ----------------------------------------------------------- inventory */
-
-.inventory {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 1px 14px;
-}
-
-.inventory span {
+.vital__action b {
+  margin-left: auto;
   color: var(--ui-text);
 }
 
-.inventory b {
-  text-align: right;
+.vital__action.is-empty {
+  opacity: 0.45;
+}
+
+/* Low, and the item that fixes it is in the backpack: point at the key. */
+.vital__action.is-urgent {
+  color: var(--ui-text);
+}
+
+.vital__action.is-urgent kbd {
+  border-color: var(--ui-accent);
   color: var(--ui-accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    background: rgba(210, 118, 47, 0.25);
+  }
 }
 
 /* ------------------------------------------------------ bottom centre */
@@ -255,15 +339,24 @@ body {
   align-items: center;
   gap: 8px;
   max-width: 620px;
+  min-width: 0;
 }
 
 .prompt {
   pointer-events: none;
-  padding: 5px 12px;
-  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
   background: var(--ui-bg);
   border: 1px solid var(--ui-accent);
   color: var(--ui-text);
+}
+
+.prompt kbd {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
 }
 
 .prompt--blocked {
@@ -273,6 +366,7 @@ body {
 
 .loot {
   width: 340px;
+  max-width: 100%;
   padding: 8px 12px;
   border-radius: 6px;
   background: var(--ui-bg);
@@ -290,14 +384,212 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.panel--help {
-  color: var(--ui-muted);
-  text-align: center;
-  white-space: normal;
+.hotbar {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
 }
 
-.panel--help b {
+.slot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 7px;
+  align-items: center;
+  min-width: 96px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  backdrop-filter: blur(6px);
+}
+
+.slot kbd {
+  grid-row: 1 / 3;
+}
+
+.slot__name {
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.slot__detail {
+  font-size: 11px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.slot__detail--empty {
+  color: var(--ui-danger);
+}
+
+.slot--active {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 1px var(--ui-accent) inset;
+}
+
+.slot--active .slot__name {
   color: var(--ui-text);
+}
+
+.slot--active kbd {
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+
+.hint {
+  margin: 0;
+  font-size: 11px;
+  color: rgba(214, 206, 185, 0.6);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+/* ------------------------------------------------------------ backpack */
+
+.panel--pack {
+  grid-column: 3;
+  grid-row: 3;
+  align-self: end;
+  justify-self: end;
+  width: 220px;
+}
+
+.inventory {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 14px;
+}
+
+.inventory span {
+  color: var(--ui-text);
+}
+
+.inventory .muted {
+  grid-column: 1 / -1;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.inventory b {
+  text-align: right;
+  color: var(--ui-accent);
+}
+
+.pack__shelter {
+  margin-top: 10px !important;
+}
+
+.shelter {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-text);
+}
+
+/* ---------------------------------------------------------------- help */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(8, 9, 9, 0.55);
+  pointer-events: auto;
+  z-index: 5;
+}
+
+.help {
+  width: min(680px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px 20px;
+}
+
+.help h2 {
+  font-size: 13px;
+}
+
+.help__paused {
+  color: var(--ui-muted);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+.help__goal {
+  margin: 0 0 14px;
+  color: var(--ui-text);
+}
+
+.help__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px 22px;
+}
+
+.help h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--ui-accent);
+}
+
+.help__groups p {
+  margin: 0 0 4px;
+  color: var(--ui-muted);
+}
+
+.button {
+  margin-top: 16px;
+  padding: 7px 18px;
+  border: 1px solid var(--ui-accent);
+  border-radius: 6px;
+  background: rgba(210, 118, 47, 0.18);
+  color: var(--ui-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: rgba(210, 118, 47, 0.32);
+}
+
+.help__foot {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+/* Narrow windows: two columns, hotbar above the vitals, and drop what the
+   map and the keys already say. */
+@media (max-width: 760px) {
+  #ui {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .top-right {
+    grid-column: 2;
+  }
+
+  .panel--debug,
+  .panel--feature {
+    grid-column: 1 / -1;
+  }
+
+  .bottom-centre {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .panel--vitals {
+    width: min(260px, 100%);
+  }
+
+  .minimap__legend,
+  .attribution,
+  .hint,
+  .panel--pack {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------- events */

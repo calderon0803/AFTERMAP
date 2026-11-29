@@ -163,10 +163,12 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   const input = createInput(canvas, {
     onRotate: (steps) => camera.rotate(steps),
     onZoom: (direction) => camera.zoom(direction),
-    onToggleDebug: () => {
+    onToggleDebug: () => hud.toggleDebug(),
+    onToggleShadows: () => {
       renderer.shadowMap.enabled = !renderer.shadowMap.enabled;
       renderer.shadowMap.needsUpdate = true;
     },
+    onToggleHelp: (open) => hud.toggleHelp(open),
     onSelectWeapon: (slot) => inventory.selectSlot(slot),
     onCycleWeapon: (step) => inventory.cycleWeapon(step),
     onUseBandage: () => {
@@ -321,6 +323,12 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   const lastInside = { x: startPoint.x, z: startPoint.z };
 
   const fixedUpdate = (step: number): void => {
+    // The controls sheet pauses the world: nobody reads it with a zombie on them.
+    // Sampling still drains the keys pressed meanwhile.
+    if (hud.isHelpOpen()) {
+      input.sampleCommand();
+      return;
+    }
     clock += step;
     const command = input.sampleCommand();
     transport.sendCommand(command);
@@ -444,17 +452,22 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       const candidate = looting.candidateAt(simulation.x, simulation.z);
       if (candidate) {
         const emptied = looting.isEmptied(candidate.meta.id);
+        const scrap = inventory.countOf('scrap');
         prompt = shelter.isShelter(candidate.meta.id)
-          ? { text: 'Tu refugio · aquí te recuperas antes', blocked: false }
+          ? { key: null, text: 'Tu refugio: aquí te recuperas antes', blocked: false }
           : emptied
-            ? {
-                text: `Vacío · G fortificar como refugio (${SHELTER.SCRAP_COST} chatarra)`,
-                blocked: inventory.countOf('scrap') < SHELTER.SCRAP_COST,
-              }
+            ? scrap >= SHELTER.SCRAP_COST
+              ? { key: 'G', text: `Fortificar como refugio (${SHELTER.SCRAP_COST} chatarra)`, blocked: false }
+              : {
+                  key: null,
+                  text: `Vacío. Con ${SHELTER.SCRAP_COST} chatarra podrías fortificarlo (tienes ${scrap})`,
+                  blocked: true,
+                }
             : {
-              text: `F · registrar ${candidate.meta.kind} (${lootDurationOf(candidate.meta, LOOT).toFixed(0)} s)`,
-              blocked: false,
-            };
+                key: 'F',
+                text: `Mantén para registrar este edificio (${lootDurationOf(candidate.meta, LOOT).toFixed(0)} s)`,
+                blocked: false,
+              };
       }
     }
 
@@ -536,6 +549,8 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
           ? `Partida recuperada: ${looting.searchedCount()} ${looting.searchedCount() === 1 ? 'edificio registrado' : 'edificios registrados'}`
           : `${manifest.name}. Registra edificios, evita a los infectados.`,
       );
+      // First game: the controls sheet opens by itself.
+      if (!saved) hud.toggleHelp(true);
       if (gpu.software) {
         say('Sin aceleración por hardware: calidad reducida. Actívala en el navegador para jugar fluido', 'bad');
       }
