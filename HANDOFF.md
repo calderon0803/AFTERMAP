@@ -110,9 +110,9 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    Hay guardas en `iso-camera.js` y `renderer.js`; si alguna vez ves la pantalla lisa,
    mira ahí primero.
 5. **Oclusión isométrica.** La mitad del tiempo el jugador está detrás de un tejado.
-   El jugador tiene silueta sin test de profundidad, y los edificios que cortan la línea
-   cámara→jugador se desvanecen (`chunkManager.updateOcclusion`). Sin eso parece que los
-   zombis "no se renderizan": están ahí, tapados.
+   El jugador tiene silueta sin test de profundidad, y la tesela de edificios (64 m) que
+   corta la línea cámara→jugador se desvanece (`chunkManager.updateOcclusion`). Sin eso
+   parece que los zombis "no se renderizan": están ahí, tapados.
 6. **Overpass.** Desde la red donde empezó el proyecto, `overpass-api.de` devolvía 406
    por un proxy; por eso existe el generador de ciudad sintética. Desde otra red
    `npm run world:osm` funciona (Torrelavega: ~8 MB, ~40 s, 4476 edificios), pero la
@@ -176,8 +176,27 @@ qué formato tiene el mundo. Cambiar el formato exige subir `CHUNK_FORMAT_VERSIO
 juego pide entonces regenerar el mundo.
 
 **Streaming.** Tres radios independientes: dibujo 3 chunks, colisión 1, memoria 5.
-La geometría se construye en *web workers* y se sube a GPU limitada por frame. Una malla
-por capa y chunk: edificios, viales y áreas, con el color en los vértices.
+La geometría se construye en *web workers* y se sube a GPU limitada por frame. Viales y
+áreas: una malla por chunk. Edificios: por **teselas de 64 m**, con el color en los
+vértices.
+
+**Teselas y LOD de edificios** (`BUILDING_LOD`). El descarte por cámara funciona por
+malla, y un chunk de 256 m es mucho más grande que lo que ve la cámara isométrica o la
+caja de sombras: con una malla por chunk se dibujaban enteros todos los que la vista
+rozaba. Cada edificio va a la tesela que contiene el centro de su huella, y cada tesela
+tiene su material (la oclusión desvanece 64 m, no un chunk) y **dos mallas**: la completa
+y otra con las huellas simplificadas a 1 m (Douglas-Peucker, `src/world/ring-simplify.js`),
+con el 48 % de los triángulos. Con cámara ortográfica nada encoge con la distancia, así que
+el LOD lo decide el **zoom**: la simplificada se dibuja desde 150 m de altura de vista (y
+vuelve la completa por debajo de 135). El rayo de oclusión y el clic derecho siempre
+prueban la malla completa: los rayos ignoran la visibilidad y la completa es la que tiene
+el mapa triángulo → edificio.
+
+**Coste de dibujo**, Torrelavega con 49 chunks y unos 20 infectados: ~36.000–43.000
+triángulos por frame en cualquier zoom, sombras incluidas (antes ~180.000). La mayor parte
+de lo que sobraba eran los zombis: la malla instanciada dibujaba siempre las 42 plazas de
+la reserva, muertas incluidas, a 1.308 triángulos cada una y dos veces (cámara y sombras).
+Ahora solo se dibujan los vivos y con un tercio de los triángulos (`ZOMBIES.MESH_DETAIL`).
 
 **Jugador.** Cápsula cinemática de Rapier con anclaje al suelo, avatar *crewmate*
 articulado (cuerpo, mochila, visor, piernas que caminan), silueta visible a través de
@@ -228,7 +247,6 @@ sigue sin guardar. Cambiar el formato exige subir `SAVE.VERSION`.
 2. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
    simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
    Node y la reconciliación.
-3. **LOD de edificios.** Hoy el LOD es binario (se dibuja o no, por radio).
 
 ## 9. Convenciones del repositorio
 

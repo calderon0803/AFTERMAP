@@ -102,17 +102,18 @@ Por chunk, en un solo mensaje con buffers transferidos (sin copia):
 
 | Salida | Para qué |
 |---|---|
-| `buildings` | posiciones, normales y colores de las huellas extruidas, fusionadas |
+| `buildingTiles` | por tesela de 64 m: malla completa, malla simplificada (LOD) y su mapa triángulo → edificio |
 | `roads` | cintas planas de los viales |
 | `areas` | suelo del chunk, agua, parques, pavimento |
 | `collision` | trimesh de muros para Rapier |
-| `faceToBuilding` | triángulo → índice de edificio, para identificar lo que se clica |
 | `meta` | id, uso, altura y plantas de cada edificio |
 | `minimap` | caja envolvente de cada edificio, para dibujar el minimapa |
 
-Una malla por capa y chunk significa **tres draw calls por chunk**, no uno por edificio.
-El color viaja en los vértices, así que los ~4.000 edificios de la demo comparten un único
-material.
+Viales y áreas son una malla por chunk; los edificios, una por tesela de 64 m, para que
+el descarte por cámara y por sombra no dibuje chunks enteros de los que solo se ve una
+esquina. Son decenas de draw calls, no uno por edificio. El color viaja en los vértices,
+así que todas las teselas comparten programa de shader (cada una clona el material solo
+para poder desvanecerse sola).
 
 ## La costura del multijugador
 

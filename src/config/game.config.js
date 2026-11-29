@@ -132,6 +132,12 @@ export const ZOMBIES = {
   RADIUS: 0.38,
   /** Seconds between the expensive AI steps (line of sight, retargeting). */
   THINK_INTERVAL: 0.25,
+  /**
+   * Tessellation of the zombie mesh relative to the player's. A zombie is a
+   * couple of dozen pixels tall and there can be dozens of them, each drawn
+   * twice (camera and shadows).
+   */
+  MESH_DETAIL: 0.55,
   BODY_COLOR: 0x5d7a46,
   VISOR_COLOR: 0x2f3a2a,
 };
@@ -166,6 +172,26 @@ export const SIMULATION = {
    * long too, and a hitch turns into a spiral of slow frames.
    */
   MAX_STEPS_PER_FRAME: 4,
+};
+
+/** Building tiles and level of detail (src/world/geometry-builder.js). */
+export const BUILDING_LOD = {
+  /**
+   * Side of a building tile, in meters (a divisor of the chunk size). Culling
+   * works per tile: a chunk is much bigger than the view or the shadow box.
+   */
+  TILE_SIZE: 64,
+  /** Douglas-Peucker tolerance of the simplified footprints, in meters. */
+  SIMPLIFY_TOLERANCE: 1,
+  /**
+   * The isometric camera shows everything at the same scale, so detail follows
+   * the zoom, not the distance: the simplified meshes are drawn from this
+   * view size (meters of frustum height) up, and the full ones again below
+   * SWITCH_BACK_VIEW_SIZE. The gap keeps a zoom that stops near the threshold
+   * from flickering between both.
+   */
+  SWITCH_VIEW_SIZE: 150,
+  SWITCH_BACK_VIEW_SIZE: 135,
 };
 
 /** Spatial index of building footprints (src/world/footprint-grid.js). */

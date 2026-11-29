@@ -5,9 +5,11 @@
  * which only has to wrap the buffers in BufferGeometry. That keeps the frame
  * budget free while the world streams in.
  *
- * Layers, each one merged into a single draw call per chunk:
- *   - buildings: extruded footprints, vertex coloured, with a face -> building map
- *                so a click can identify the real feature behind a wall
+ * Layers, each one merged into a single draw call per chunk, except buildings:
+ *   - buildings: extruded footprints, vertex coloured, in tiles of
+ *                BUILDING_LOD.TILE_SIZE so culling works, each with a full mesh,
+ *                a simplified LOD mesh and a face -> building map so a click
+ *                can identify the real feature behind a wall
  *   - roads:     flat ribbons
  *   - areas:     chunk ground plus water / parks / paved surfaces
  *   - collision: a wall-only trimesh for Rapier (roofs are unreachable in v1)
@@ -16,6 +18,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { BUILDING_LOD } from '../config/game.config.js';
 import {
   AREA_COLORS,
   BUILDING_COLORS,
@@ -23,6 +26,7 @@ import {
   ROOF_TINT,
   shadeVariationOf,
 } from './palette.js';
+import { simplifyRing } from './ring-simplify.js';
 
 // Layer heights. Physics puts the character's feet at y = 0, so these stay
 // within a few centimetres of it: any more and the character looks sunk into
@@ -105,59 +109,128 @@ const ringToPath = (ring) => {
 };
 
 /**
- * Builds every building of a chunk as one merged geometry.
- * @param {any[]} buildings
- * @returns {{ geometry: THREE.BufferGeometry | null, faceToBuilding: Uint32Array, meta: any[] }}
+ * Extrudes one footprint into a vertex-coloured prism.
+ * @param {number[]} ring
+ * @param {number[][]} holes
+ * @param {any} building
+ * @returns {THREE.BufferGeometry | null} null when the footprint cannot be triangulated
  */
-const buildBuildings = (buildings) => {
-  const geometries = [];
-  const triangleCounts = [];
+const extrudeBuilding = (ring, holes, building) => {
+  const baseY = building.minH ?? 0;
+  const height = Math.max(building.h - baseY, 2);
+
+  let geometry;
+  try {
+    const shape = ringToShape(ring);
+    for (const hole of holes) shape.holes.push(ringToPath(hole));
+    geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: height,
+      bevelEnabled: false,
+      steps: 1,
+      curveSegments: 1,
+    });
+  } catch {
+    // Self-intersecting footprints exist in real cartography; skip them.
+    return null;
+  }
+
+  geometry.rotateX(-Math.PI / 2);
+  if (baseY !== 0) geometry.translate(0, baseY, 0);
+  geometry.deleteAttribute('uv');
+
+  const position = geometry.getAttribute('position');
+  const colors = new Float32Array(position.count * 3);
+  const base = BUILDING_COLORS[building.kind] ?? BUILDING_COLORS.other;
+  const variation = shadeVariationOf(building.id);
+  const topY = baseY + height;
+
+  for (let i = 0; i < position.count; i += 1) {
+    const y = position.getY(i);
+    const isRoof = y >= topY - 0.01;
+    // Subtle vertical gradient: upper floors catch more light.
+    const shade = variation * (isRoof ? ROOF_TINT : 0.9 + 0.18 * (y / topY));
+    colors[i * 3] = base[0] * shade;
+    colors[i * 3 + 1] = base[1] * shade;
+    colors[i * 3 + 2] = base[2] * shade;
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+};
+
+/**
+ * Footprint simplified for the zoomed-out LOD. Holes that collapse are dropped.
+ * @param {any} building
+ * @returns {{ ring: number[], holes: number[][], changed: boolean }}
+ */
+const simplifiedFootprintOf = (building) => {
+  const tolerance = BUILDING_LOD.SIMPLIFY_TOLERANCE;
+  const ring = simplifyRing(building.ring, tolerance);
+  const holes = (building.holes ?? []).map((hole) => simplifyRing(hole, tolerance));
+  const changed =
+    ring.length !== building.ring.length ||
+    holes.some((hole, i) => hole.length !== building.holes[i].length);
+  return { ring, holes, changed };
+};
+
+/**
+ * Merges a tile's building geometries and maps every triangle to its building.
+ * @param {THREE.BufferGeometry[]} geometries
+ * @param {number[]} owners building index per geometry
+ * @returns {{ arrays: any, faceToBuilding: Uint32Array }}
+ */
+const mergeTile = (geometries, owners) => {
+  const merged = mergeGeometries(geometries, false);
+  const faceToBuilding = new Uint32Array(merged.getAttribute('position').count / 3);
+  let cursor = 0;
+  geometries.forEach((geometry, i) => {
+    const triangles = geometry.getAttribute('position').count / 3;
+    faceToBuilding.fill(owners[i], cursor, cursor + triangles);
+    cursor += triangles;
+    geometry.dispose();
+  });
+  return { arrays: geometryToArrays(merged), faceToBuilding };
+};
+
+/**
+ * Builds a chunk's buildings, split into square tiles.
+ *
+ * A whole chunk (256 m) is far bigger than what an isometric camera or the
+ * shadow box sees, and frustum culling works per mesh: one mesh per chunk
+ * drew every building of every chunk the view touched. Tiles let the camera
+ * and the shadow pass skip what is off screen. A building belongs to the tile
+ * holding the centre of its footprint.
+ *
+ * Each tile also gets a LOD mesh with simplified footprints, drawn instead of
+ * the full one when the camera is zoomed out (see BUILDING_LOD).
+ *
+ * @param {any[]} buildings
+ * @param {any} chunk
+ * @param {number} chunkSize
+ * @returns {{ tiles: any[], meta: any[], boxes: Float32Array }}
+ */
+const buildBuildings = (buildings, chunk, chunkSize) => {
   const meta = [];
   const boxes = [];
+  const tileSize = BUILDING_LOD.TILE_SIZE;
+  const tilesPerSide = Math.max(1, Math.round(chunkSize / tileSize));
+  const originX = chunk.cx * chunkSize;
+  const originZ = chunk.cz * chunkSize;
+  const tileOf = (value, origin) =>
+    Math.min(tilesPerSide - 1, Math.max(0, Math.floor((value - origin) / tileSize)));
+
+  /** @type {Map<number, { full: THREE.BufferGeometry[], fullOwners: number[], lod: THREE.BufferGeometry[], lodOwners: number[] }>} */
+  const tiles = new Map();
 
   for (const building of buildings) {
-    const baseY = building.minH ?? 0;
-    const height = Math.max(building.h - baseY, 2);
+    const full = extrudeBuilding(building.ring, building.holes ?? [], building);
+    if (!full) continue;
 
-    let geometry;
-    try {
-      const shape = ringToShape(building.ring);
-      for (const hole of building.holes ?? []) shape.holes.push(ringToPath(hole));
-      geometry = new THREE.ExtrudeGeometry(shape, {
-        depth: height,
-        bevelEnabled: false,
-        steps: 1,
-        curveSegments: 1,
-      });
-    } catch {
-      // Self-intersecting footprints exist in real cartography; skip them.
-      continue;
-    }
+    const simplified = simplifiedFootprintOf(building);
+    // Unchanged footprints reuse the full prism; a simplified one that no
+    // longer triangulates falls back to it too.
+    const lod = (simplified.changed && extrudeBuilding(simplified.ring, simplified.holes, building)) || full.clone();
 
-    geometry.rotateX(-Math.PI / 2);
-    if (baseY !== 0) geometry.translate(0, baseY, 0);
-    geometry.deleteAttribute('uv');
-
-    const position = geometry.getAttribute('position');
-    const colors = new Float32Array(position.count * 3);
-    const base = BUILDING_COLORS[building.kind] ?? BUILDING_COLORS.other;
-    const variation = shadeVariationOf(building.id);
-    const topY = baseY + height;
-
-    for (let i = 0; i < position.count; i += 1) {
-      const y = position.getY(i);
-      const isRoof = y >= topY - 0.01;
-      // Subtle vertical gradient: upper floors catch more light.
-      const shade = variation * (isRoof ? ROOF_TINT : 0.9 + 0.18 * (y / topY));
-      colors[i * 3] = base[0] * shade;
-      colors[i * 3 + 1] = base[1] * shade;
-      colors[i * 3 + 2] = base[2] * shade;
-    }
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-    geometries.push(geometry);
-    triangleCounts.push(position.count / 3);
-
+    const index = meta.length;
     const footprint = footprintOf(building.ring);
     boxes.push(footprint.minX, footprint.minZ, footprint.maxX, footprint.maxZ);
     meta.push({
@@ -170,24 +243,34 @@ const buildBuildings = (buildings) => {
       area: footprint.area,
       centre: footprint.centre,
     });
+
+    const tileIndex =
+      tileOf(footprint.centre[1], originZ) * tilesPerSide + tileOf(footprint.centre[0], originX);
+    let tile = tiles.get(tileIndex);
+    if (!tile) {
+      tile = { full: [], fullOwners: [], lod: [], lodOwners: [] };
+      tiles.set(tileIndex, tile);
+    }
+    tile.full.push(full);
+    tile.fullOwners.push(index);
+    tile.lod.push(lod);
+    tile.lodOwners.push(index);
   }
 
-  if (geometries.length === 0) {
-    return { geometry: null, faceToBuilding: new Uint32Array(0), meta, boxes: new Float32Array(0) };
-  }
+  const built = [...tiles.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([index, tile]) => {
+      const full = mergeTile(tile.full, tile.fullOwners);
+      const lod = mergeTile(tile.lod, tile.lodOwners);
+      return {
+        index,
+        full: full.arrays,
+        faceToBuilding: full.faceToBuilding,
+        lod: lod.arrays,
+      };
+    });
 
-  const merged = mergeGeometries(geometries, false);
-  for (const geometry of geometries) geometry.dispose();
-
-  const totalTriangles = triangleCounts.reduce((sum, count) => sum + count, 0);
-  const faceToBuilding = new Uint32Array(totalTriangles);
-  let cursor = 0;
-  for (let i = 0; i < triangleCounts.length; i += 1) {
-    faceToBuilding.fill(i, cursor, cursor + triangleCounts[i]);
-    cursor += triangleCounts[i];
-  }
-
-  return { geometry: merged, faceToBuilding, meta, boxes: new Float32Array(boxes) };
+  return { tiles: built, meta, boxes: new Float32Array(boxes) };
 };
 
 /**
@@ -365,19 +448,18 @@ const geometryToArrays = (geometry) => {
  * Builds every layer of a chunk.
  * @param {any} chunk chunk JSON as written by the pipeline
  * @param {number} chunkSize
- * @returns {{ key: string, buildings: any, roads: any, areas: any, collision: any, meta: any[], faceToBuilding: Uint32Array }}
+ * @returns {{ key: string, buildingTiles: any[], roads: any, areas: any, collision: any, meta: any[], minimap: Float32Array }}
  */
 export const buildChunkGeometry = (chunk, chunkSize) => {
-  const { geometry, faceToBuilding, meta, boxes } = buildBuildings(chunk.buildings ?? []);
+  const { tiles, meta, boxes } = buildBuildings(chunk.buildings ?? [], chunk, chunkSize);
 
   return {
     key: chunk.key,
-    buildings: geometryToArrays(geometry),
+    buildingTiles: tiles,
     roads: sinkToArrays(buildRoads(chunk.roads ?? [])),
     areas: sinkToArrays(buildAreas(chunk, chunkSize)),
     collision: buildCollision(chunk.buildings ?? []),
     minimap: boxes,
-    faceToBuilding,
     meta,
   };
 };
@@ -391,11 +473,16 @@ export const buildChunkGeometry = (chunk, chunkSize) => {
  */
 export const transferablesOf = (built) => {
   const buffers = [];
-  for (const layer of [built.buildings, built.roads, built.areas]) {
+  const layers = [built.roads, built.areas];
+  for (const tile of built.buildingTiles) {
+    layers.push(tile.full, tile.lod);
+    buffers.push(tile.faceToBuilding.buffer);
+  }
+  for (const layer of layers) {
     if (!layer) continue;
     buffers.push(layer.position.buffer, layer.normal.buffer, layer.color.buffer);
   }
   buffers.push(built.collision.vertices.buffer, built.collision.indices.buffer);
-  buffers.push(built.faceToBuilding.buffer, built.minimap.buffer);
+  buffers.push(built.minimap.buffer);
   return buffers;
 };

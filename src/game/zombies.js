@@ -28,12 +28,14 @@ const BASE_COLOR = new THREE.Color(1, 1, 1);
 export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.random }) => {
   const geometry = buildCrewmateGeometry(
     { body: ZOMBIES.BODY_COLOR, visor: ZOMBIES.VISOR_COLOR, legs: 0x4a6138 },
-    { hunch: 0.22 },
+    { hunch: 0.22, detail: ZOMBIES.MESH_DETAIL },
   );
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   const mesh = new THREE.InstancedMesh(geometry, material, ZOMBIES.MAX_ALIVE);
   mesh.castShadow = true;
   mesh.frustumCulled = false;
+  // Only the live zombies are drawn: render() packs them at the front.
+  mesh.count = 0;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(mesh);
 
@@ -228,26 +230,25 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
 
     /** Refreshes the instance matrices. Called once per rendered frame. */
     render: () => {
-      let index = 0;
+      // Live zombies go to the first instance slots and mesh.count stops
+      // there: dead pool entries used to be drawn as zero-scaled copies, which
+      // still cost their triangles twice (camera and shadow pass).
       let liveCount = 0;
 
       for (const zombie of pool) {
-        if (!zombie.alive) {
-          mesh.setMatrixAt(index, hidden);
-        } else {
-          liveCount += 1;
-          dummy.position.set(zombie.x, Math.sin(zombie.bob) * 0.045, zombie.z);
-          dummy.rotation.set(0, zombie.facing, Math.sin(zombie.bob * 0.5) * 0.05);
-          dummy.scale.setScalar(zombie.scale);
-          dummy.updateMatrix();
-          mesh.setMatrixAt(index, dummy.matrix);
+        if (!zombie.alive) continue;
+        dummy.position.set(zombie.x, Math.sin(zombie.bob) * 0.045, zombie.z);
+        dummy.rotation.set(0, zombie.facing, Math.sin(zombie.bob * 0.5) * 0.05);
+        dummy.scale.setScalar(zombie.scale);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(liveCount, dummy.matrix);
 
-          const flashing = clock < zombie.flashUntil;
-          tint.copy(flashing ? FLASH_COLOR : BASE_COLOR);
-          mesh.setColorAt(index, tint);
-        }
-        index += 1;
+        const flashing = clock < zombie.flashUntil;
+        tint.copy(flashing ? FLASH_COLOR : BASE_COLOR);
+        mesh.setColorAt(liveCount, tint);
+        liveCount += 1;
       }
+      mesh.count = liveCount;
 
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
