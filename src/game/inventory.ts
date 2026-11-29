@@ -9,20 +9,28 @@
  * it too: one slot for a pistol or a crowbar, two for a shotgun or a rifle.
  * Bare fists are always at hand and take none. Firearms hold their own rounds
  * in the magazine; the ammo in the backpack is what R reloads from.
+ *
+ * Armour (helmet, jacket, vest, shield) is worn in its place and then takes no
+ * slot; a spare piece carried does. Each piece wears out as it soaks up blows
+ * and breaks at zero.
  */
 
 import { BACKPACK } from '../config/game.config.ts';
 import type { Weapon } from './items.ts';
-import { weaponForSlot, WEAPON_SLOTS, WEAPONS } from './items.ts';
+import { ARMOR, weaponForSlot, WEAPON_SLOTS, WEAPONS } from './items.ts';
+import type { ArmorSlot } from './items.ts';
 
 /** Most of an item one slot holds. */
 export const stackOf = (id: string): number => BACKPACK.STACK[id] ?? BACKPACK.DEFAULT_STACK;
 
 /** One thing in the backpack or the chest: a whole item, or a weapon with the rounds in it. */
-export type Stored = { id: string; count: number; loaded?: number };
+export type Stored = { id: string; count: number; loaded?: number; durability?: number };
 
 /** What a slot of the backpack shows: an item stack or a weapon, and the slots it spans. */
-export type PackEntry = { id: string; count: number; size: number; weapon: boolean; loaded?: number };
+export type PackEntry = { id: string; count: number; size: number; weapon: boolean; loaded?: number; armor?: boolean; durability?: number };
+
+/** A piece of armour being worn. */
+export type WornPiece = { id: string; durability: number };
 
 export const createInventory = () => {
   /** Consumables and materials */
@@ -31,6 +39,10 @@ export const createInventory = () => {
   const weapons: Set<string> = new Set();
   /** Rounds in each firearm's magazine */
   const loaded: Map<string, number> = new Map();
+  /** Spare armour in the backpack, with its durability */
+  const armor: Map<string, number> = new Map();
+  /** Armour being worn, by place */
+  const worn: Map<ArmorSlot, WornPiece> = new Map();
   let extraSlots = 0;
   let equipped = 'fists';
   let version = 0;
@@ -42,8 +54,12 @@ export const createInventory = () => {
     let used = 0;
     for (const [id, count] of items) used += Math.ceil(count / stackOf(id));
     for (const id of weapons) used += WEAPONS[id]?.size ?? 1;
+    for (const id of armor.keys()) used += ARMOR[id]?.size ?? 1;
     return used;
   };
+
+  /** Owns this piece, worn or carried. */
+  const ownsArmor = (id: string): boolean => armor.has(id) || [...worn.values()].some((piece) => piece.id === id);
 
   /** One weapon per hotbar slot: the best of each kind carried, in slot order. */
   const ownedWeapons = (): string[] =>
@@ -54,6 +70,8 @@ export const createInventory = () => {
     const free = Math.max(0, totalSlots() - slotsUsed());
     if (id === 'pouch') return totalSlots() < BACKPACK.MAX_SLOTS ? Infinity : 0;
     if (WEAPONS[id]) return has(id) ? 0 : free >= WEAPONS[id].size ? 1 : 0;
+    // A piece of armour for an empty place is put on at once and needs no slot.
+    if (ARMOR[id]) return ownsArmor(id) ? 0 : !worn.has(ARMOR[id].slot) || free >= ARMOR[id].size ? 1 : 0;
     const stack = stackOf(id);
     const held = items.get(id) ?? 0;
     const partial = held % stack === 0 ? 0 : stack - (held % stack);
@@ -72,6 +90,13 @@ export const createInventory = () => {
     if (id === 'pouch') {
       extraSlots += taken * BACKPACK.POUCH_SLOTS;
       return taken;
+    }
+    const piece = ARMOR[id];
+    if (piece) {
+      const durability = Math.min(piece.durability, rounds ?? piece.durability);
+      if (!worn.has(piece.slot)) worn.set(piece.slot, { id, durability });
+      else armor.set(id, durability);
+      return 1;
     }
     const weapon = WEAPONS[id];
     if (weapon) {
@@ -96,6 +121,7 @@ export const createInventory = () => {
     /** Everything in the backpack, weapons first, as the slots show it. */
     entries: (): PackEntry[] => [
       ...[...weapons].map((id) => ({ id, count: 1, size: WEAPONS[id].size, weapon: true, loaded: loaded.get(id) })),
+      ...[...armor.entries()].map(([id, durability]) => ({ id, count: 1, size: ARMOR[id].size, weapon: false, armor: true, durability })),
       ...[...items.entries()].map(([id, count]) => ({ id, count, size: Math.ceil(count / stackOf(id)), weapon: false })),
     ],
 
@@ -104,6 +130,13 @@ export const createInventory = () => {
      * comes out with the rounds in its magazine.
      */
     extract: (id: string): Stored | null => {
+      if (ARMOR[id]) {
+        const durability = armor.get(id);
+        if (durability === undefined) return null;
+        armor.delete(id);
+        version += 1;
+        return { id, count: 1, durability };
+      }
       if (WEAPONS[id]) {
         if (!weapons.has(id)) return null;
         weapons.delete(id);
@@ -179,6 +212,105 @@ export const createInventory = () => {
       return moved;
     },
 
+    // -------------------------------------------------------------- armour
+
+    ownsArmor,
+
+    /** What is worn, by place. */
+    worn: (): Partial<Record<ArmorSlot, WornPiece>> => Object.fromEntries(worn),
+
+    /**
+     * Puts on a piece from the backpack; whatever was worn there goes into the
+     * backpack in its place.
+     * @returns null when done, or why not
+     */
+    wear: (id: string): string | null => {
+      const piece = ARMOR[id];
+      const durability = armor.get(id);
+      if (!piece || durability === undefined) return 'No lo llevas en la mochila';
+      const current = worn.get(piece.slot);
+      if (current) {
+        // The swap frees the new piece's slots and needs room for the old one.
+        const free = totalSlots() - slotsUsed() + piece.size;
+        if (free < ARMOR[current.id].size) return 'No hay sitio en la mochila para lo que llevas puesto';
+        armor.set(current.id, current.durability);
+      }
+      armor.delete(id);
+      worn.set(piece.slot, { id, durability });
+      version += 1;
+      return null;
+    },
+
+    /**
+     * Takes off what is worn in a place, into the backpack.
+     * @returns null when done, or why not
+     */
+    unwear: (slot: ArmorSlot): string | null => {
+      const current = worn.get(slot);
+      if (!current) return 'No llevas nada ahí';
+      if (totalSlots() - slotsUsed() < ARMOR[current.id].size) return 'No te cabe en la mochila';
+      worn.delete(slot);
+      armor.set(current.id, current.durability);
+      version += 1;
+      return null;
+    },
+
+    /**
+     * A blow on the player, through the armour: the shield first (only from
+     * the front, and not with a two-handed gun), then torso, then head. Each
+     * piece takes off its share and wears by as much.
+     * @returns the damage that gets through, and the pieces that broke
+     */
+    absorb: (damage: number, options: { front: boolean; twoHanded: boolean }): { damage: number; broken: string[] } => {
+      let left = damage;
+      const broken: string[] = [];
+      const order: ArmorSlot[] = options.front && !options.twoHanded ? ['shield', 'torso', 'head'] : ['torso', 'head'];
+      for (const slot of order) {
+        const current = worn.get(slot);
+        if (!current) continue;
+        const soaked = Math.min(current.durability, left * ARMOR[current.id].protection);
+        left -= soaked;
+        current.durability -= soaked;
+        if (current.durability <= 0.01) {
+          worn.delete(slot);
+          broken.push(current.id);
+        }
+      }
+      if (left !== damage) version += 1;
+      return { damage: left, broken };
+    },
+
+    /**
+     * How much the worn armour stops, for the HUD.
+     * @returns fraction of a blow from behind, and of one from the front
+     */
+    protection: (twoHanded: boolean): { body: number; front: number } => {
+      let through = 1;
+      for (const slot of ['torso', 'head'] as ArmorSlot[]) {
+        const current = worn.get(slot);
+        if (current) through *= 1 - ARMOR[current.id].protection;
+      }
+      const shield = worn.get('shield');
+      const front = shield && !twoHanded ? through * (1 - ARMOR[shield.id].protection) : through;
+      return { body: 1 - through, front: 1 - front };
+    },
+
+    /**
+     * Restores a piece, worn or carried, to full.
+     * @returns the durability it got back (0 if nothing to repair)
+     */
+    mend: (id: string): number => {
+      const piece = ARMOR[id];
+      if (!piece) return 0;
+      const current = [...worn.values()].find((entry) => entry.id === id);
+      const before = current ? current.durability : armor.get(id);
+      if (before === undefined || before >= piece.durability) return 0;
+      if (current) current.durability = piece.durability;
+      else armor.set(id, piece.durability);
+      version += 1;
+      return piece.durability - before;
+    },
+
     // ------------------------------------------------------------ weapons
 
     equippedId: (): string => equipped,
@@ -216,13 +348,23 @@ export const createInventory = () => {
       items: [...items.entries()],
       weapons: [...weapons],
       loaded: [...loaded.entries()],
+      armor: [...armor.entries()],
+      worn: [...worn.values()],
       extraSlots,
       equipped,
     }),
 
     restore: (
       data:
-        | { items?: [string, number][]; weapons?: string[]; loaded?: [string, number][]; extraSlots?: number; equipped?: string }
+        | {
+            items?: [string, number][];
+            weapons?: string[];
+            loaded?: [string, number][];
+            armor?: [string, number][];
+            worn?: WornPiece[];
+            extraSlots?: number;
+            equipped?: string;
+          }
         | undefined,
     ) => {
       if (!data) return;
@@ -240,6 +382,16 @@ export const createInventory = () => {
         const rounds = saved.get(id);
         // Saves from before magazines: the weapon starts empty, the ammo is in the backpack.
         loaded.set(id, Number.isFinite(rounds) ? Math.max(0, Math.min(magazine, Math.floor(rounds as number))) : 0);
+      }
+      armor.clear();
+      worn.clear();
+      const durabilityOf = (id: string, value: unknown): number =>
+        Number.isFinite(value) ? Math.max(1, Math.min(ARMOR[id].durability, value as number)) : ARMOR[id].durability;
+      for (const piece of data.worn ?? []) {
+        if (ARMOR[piece?.id] && !worn.has(ARMOR[piece.id].slot)) worn.set(ARMOR[piece.id].slot, { id: piece.id, durability: durabilityOf(piece.id, piece.durability) });
+      }
+      for (const [id, durability] of data.armor ?? []) {
+        if (ARMOR[id] && !ownsArmor(id)) armor.set(id, durabilityOf(id, durability));
       }
       extraSlots = Number.isFinite(data.extraSlots) ? Math.max(0, Math.floor(data.extraSlots as number)) : 0;
       equipped = data.equipped && has(data.equipped) ? data.equipped : 'fists';

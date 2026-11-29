@@ -75,6 +75,9 @@ export const createPlayer = ({ scene, physics, spawn }: { scene: THREE.Scene; ph
   let clock = 0;
 
   return {
+    /** Shows the armour worn (see CrewmateGear). */
+    setGear: crewmate.setGear,
+
     group,
     character,
 

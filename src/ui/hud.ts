@@ -16,9 +16,10 @@
 
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
 import { stackOf } from '../game/inventory.ts';
-import type { PackEntry, Stored } from '../game/inventory.ts';
+import type { PackEntry, Stored, WornPiece } from '../game/inventory.ts';
+import type { ArmorSlot } from '../game/items.ts';
 import type { ShelterLevel, ShelterStats } from '../game/shelter.ts';
-import { displayNameOf, ITEMS, WEAPON_SLOTS, WEAPONS } from '../game/items.ts';
+import { ARMOR, ARMOR_SLOTS, displayNameOf, ITEMS, WEAPON_SLOTS, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import { hydrateIcons, icon } from './icons.ts';
 
@@ -70,6 +71,12 @@ export type HudData = {
   backpack: { used: number; slots: number; max: number };
   /** What fills the backpack's slots. */
   pack: PackEntry[];
+  /** Armour worn, by place. */
+  worn: Partial<Record<ArmorSlot, WornPiece>>;
+  /** What the worn armour stops: from behind or the side, and from the front. */
+  protection: { body: number; front: number };
+  /** Repairing armour: durability per piece of scrap. */
+  armorRepairPoints: number;
   /** Rounds in each carried firearm. */
   magazines: Record<string, number>;
   /** The reload in progress, 0..1. */
@@ -95,7 +102,7 @@ const URGENT_RATIO = 0.35;
 export type ShelterAction = 'upgrade' | 'repair' | 'refuel';
 
 /** What the backpack window can ask the game to do with something. */
-export type ItemAction = 'use' | 'equip' | 'reload' | 'drop' | 'store' | 'take';
+export type ItemAction = 'use' | 'equip' | 'reload' | 'drop' | 'store' | 'take' | 'wear' | 'unwear' | 'mend';
 
 /** A keycap element. */
 const keycap = (label: string): HTMLElement => {
@@ -177,6 +184,9 @@ export const createHud = () => {
     shelterName: byId('shelter-name'),
     shelterBody: byId('shelter-body'),
     shelterClose: byId('shelter-close'),
+    gearList: byId('gear-list'),
+    armorText: byId('armor-text'),
+    armorRow: byId('vital-armor'),
     stashSection: byId('stash-section'),
     stashList: byId('stash-list'),
     stashAway: byId('stash-away'),
@@ -215,7 +225,7 @@ export const createHud = () => {
   // spanning their size), the shelter's chest when at home, and a detail pane
   // that acts on whatever is selected. The game pauses while it is open.
   let onItemAction: (action: ItemAction, id: string) => void = () => {};
-  let selected: { from: 'pack' | 'stash'; id: string } | null = null;
+  let selected: { from: 'pack' | 'stash' | 'worn'; id: string } | null = null;
   let dropArmed = false;
   /** The last data seen, so a click can redraw the window without waiting a frame. */
   let lastData: HudData | null = null;
@@ -234,10 +244,14 @@ export const createHud = () => {
   const renderDetail = (): void => {
     const data = lastData;
     const fromPack = selected?.from === 'pack';
+    const fromWorn = selected?.from === 'worn';
+    const wornEntry = data && fromWorn ? Object.values(data.worn).find((piece) => piece?.id === selected?.id) : undefined;
     const entry = data && selected
-      ? fromPack
-        ? data.pack.find((item) => item.id === selected?.id)
-        : data.stash?.find((item) => item.id === selected?.id)
+      ? fromWorn
+        ? wornEntry && { id: wornEntry.id, count: 1, durability: wornEntry.durability }
+        : fromPack
+          ? data.pack.find((item) => item.id === selected?.id)
+          : data.stash?.find((item) => item.id === selected?.id)
       : undefined;
     if (!data || !selected || !entry) {
       selected = null;
@@ -258,7 +272,12 @@ export const createHud = () => {
     amount.className = 'pack__amount';
     const description = document.createElement('p');
     description.className = 'pack__description';
-    if (weapon) {
+    const piece = ARMOR[id];
+    if (piece) {
+      const durability = Math.ceil(entry.durability ?? piece.durability);
+      amount.textContent = `Para un ${Math.round(piece.protection * 100)} % · aguante ${durability}/${piece.durability}${fromWorn ? ' · puesto' : ` · ${piece.size} ${piece.size === 1 ? 'hueco' : 'huecos'}`}`;
+      description.textContent = ITEMS[id]?.description ?? '';
+    } else if (weapon) {
       const parts = [`Ocupa ${weapon.size} ${weapon.size === 1 ? 'hueco' : 'huecos'}`];
       if (weapon.magazine) parts.push(`cargador ${entry.loaded ?? 0}/${weapon.magazine}`);
       amount.textContent = parts.join(' · ');
@@ -272,10 +291,19 @@ export const createHud = () => {
 
     const actions = document.createElement('div');
     actions.className = 'pack__actions';
-    if (!fromPack) {
+    if (fromWorn && piece) {
+      actions.append(actionButton('unwear', 'Quitártelo'));
+      const missing = piece.durability - (entry.durability ?? piece.durability);
+      if (missing > 0.5) {
+        const cost = Math.ceil(missing / data.armorRepairPoints);
+        actions.append(actionButton('mend', data.stash ? `Reparar (${cost} chatarra)` : 'Reparar (en el refugio)', { disabled: !data.stash }));
+      }
+    } else if (!fromPack) {
       actions.append(actionButton('take', 'Sacar a la mochila'));
     } else {
-      if (weapon) {
+      if (piece) {
+        actions.append(actionButton('wear', 'Ponértelo'));
+      } else if (weapon) {
         const inHand = data.weaponId === id;
         actions.append(actionButton('equip', inHand ? 'En la mano' : 'Empuñar', { disabled: inHand }));
         if (weapon.magazine && weapon.ammo) {
@@ -295,7 +323,7 @@ export const createHud = () => {
   };
 
   /** A tile of the window: an icon, a count in the corner, spanning `size` slots. */
-  const tile = (from: 'pack' | 'stash', id: string, label: string, size = 1, full = false): HTMLButtonElement => {
+  const tile = (from: 'pack' | 'stash' | 'worn', id: string, label: string, size = 1, full = false): HTMLButtonElement => {
     const button = document.createElement('button');
     button.type = 'button';
     const isSelected = selected?.from === from && selected.id === id;
@@ -323,6 +351,11 @@ export const createHud = () => {
     // stack, then the free slots, so the limit is in plain sight.
     const tiles: HTMLElement[] = [];
     for (const entry of data.pack) {
+      if (entry.armor) {
+        const piece = ARMOR[entry.id];
+        tiles.push(tile('pack', entry.id, `${Math.round(((entry.durability ?? piece.durability) / piece.durability) * 100)}%`, entry.size));
+        continue;
+      }
       if (entry.weapon) {
         const weapon = WEAPONS[entry.id];
         tiles.push(tile('pack', entry.id, weapon.magazine ? `${entry.loaded ?? 0}/${weapon.magazine}` : '', entry.size));
@@ -340,6 +373,34 @@ export const createHud = () => {
       tiles.push(empty);
     }
     nodes.inventory.replaceChildren(...tiles);
+
+    // Equipment: a place per piece, empty ones as dim silhouettes.
+    nodes.gearList.replaceChildren(
+      ...ARMOR_SLOTS.map((place) => {
+        const piece = data.worn[place.id];
+        const cell = document.createElement('div');
+        cell.className = 'gear__cell';
+        if (piece) {
+          const max = ARMOR[piece.id].durability;
+          const button = tile('worn', piece.id, `${Math.round((piece.durability / max) * 100)}%`);
+          const wear = document.createElement('i');
+          wear.className = 'gear__wear';
+          wear.style.width = `${Math.round((piece.durability / max) * 100)}%`;
+          button.append(wear);
+          cell.append(button);
+        } else {
+          const empty = document.createElement('div');
+          empty.className = 'item item--free gear__empty';
+          empty.title = `${place.name}: nada puesto`;
+          empty.append(icon(place.icon, 'icon item__icon'));
+          cell.append(empty);
+        }
+        const label = document.createElement('span');
+        label.textContent = place.name;
+        cell.append(label);
+        return cell;
+      }),
+    );
 
     // The chest, only at home.
     write(nodes.stashSection, 'hidden', data.stash === null);
@@ -371,11 +432,13 @@ export const createHud = () => {
   const onTileClick = (event: Event): void => {
     const target = (event.target as Element | null)?.closest<HTMLElement>('.item[data-id]');
     if (!target?.dataset.id) return;
-    selected = { from: target.dataset.from === 'stash' ? 'stash' : 'pack', id: target.dataset.id };
+    const from = target.dataset.from;
+    selected = { from: from === 'stash' ? 'stash' : from === 'worn' ? 'worn' : 'pack', id: target.dataset.id };
     dropArmed = false;
     renderWindow();
   };
   nodes.inventory.addEventListener('click', onTileClick);
+  nodes.gearList.addEventListener('click', onTileClick);
   nodes.stashList.addEventListener('click', onTileClick);
   nodes.packDetail.addEventListener('click', (event) => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-action]');
@@ -662,6 +725,17 @@ export const createHud = () => {
       setText(nodes.kills, String(data.kills));
       setText(nodes.looted, String(data.looted));
 
+      const { body, front } = data.protection;
+      setText(
+        nodes.armorText,
+        body === 0 && front === 0
+          ? 'Sin protección'
+          : front > body + 0.005
+            ? `Protección ${Math.round(body * 100)} % · ${Math.round(front * 100)} % de frente`
+            : `Protección ${Math.round(body * 100)} %`,
+      );
+      write(nodes.armorRow, 'className', `vital__armor${body === 0 && front === 0 ? ' vital__armor--none' : ''}`);
+
       const healthRatio = data.health / SURVIVAL.MAX_HEALTH;
       setText(nodes.health, String(Math.ceil(data.health)));
       write(nodes.healthBar, 'width', `${Math.max(0, healthRatio) * 100}%`);
@@ -783,7 +857,7 @@ export const createHud = () => {
       }
 
       lastData = data;
-      const nextPack = `${data.inventoryVersion}|${data.stashVersion}|${data.stash === null ? 0 : 1}|${data.weaponId}`;
+      const nextPack = `${data.inventoryVersion}|${data.stashVersion}|${data.stash === null ? 0 : 1}|${data.weaponId}|${JSON.stringify(data.worn)}`;
       if (nextPack !== packKey) {
         packKey = nextPack;
         const { used, slots } = data.backpack;

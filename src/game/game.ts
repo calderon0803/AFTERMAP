@@ -41,12 +41,16 @@ import { createShelter } from './shelter.ts';
 import { createShelterVisual } from './shelter-visual.ts';
 import { createStash } from './stash.ts';
 import { createZombieHorde } from './zombies.ts';
-import { displayNameOf, lootDurationOf, WEAPONS } from './items.ts';
+import { ARMOR, displayNameOf, lootDurationOf, WEAPONS } from './items.ts';
 
 const FALL_LIMIT = -30;
 /** Meters under the ground at which a player is considered fallen through it. */
 const FALL_BELOW_GROUND = 3;
 const BANDAGE_HEAL = 32;
+/** The shield covers blows within this angle of where the player faces (radians). */
+const ARMOR_FRONT_ANGLE = (70 * Math.PI) / 180;
+/** Repairing armour at the shelter: durability per piece of scrap. */
+const ARMOR_REPAIR_POINTS = 40;
 /** Seconds between the camera-to-player occlusion tests. */
 const OCCLUSION_INTERVAL = 0.12;
 
@@ -93,7 +97,11 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   const horde = createZombieHorde({ scene, physics, chunkManager });
   const inventory = createInventory();
   const stash = createStash();
-  const looting = createLooting({ chunkManager, inventory, owned: (id) => inventory.has(id) || stash.has(id) });
+  const looting = createLooting({
+    chunkManager,
+    inventory,
+    owned: (id) => inventory.has(id) || inventory.ownsArmor(id) || stash.has(id),
+  });
   const needs = createNeeds();
   const shelter = createShelter({ inventory, looting });
 
@@ -227,11 +235,24 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       say(`La chatarra sirve para fortificar un refugio (G, ${SHELTER.SCRAP_COST} piezas)`);
     } else if (id === 'ammo') {
       startReload();
+    } else if (ARMOR[id]) {
+      const why = inventory.wear(id);
+      say(why ?? `Te pones: ${displayNameOf(id).toLowerCase()}`, why ? 'bad' : 'good');
     } else if (WEAPONS[id]) {
       if (inventory.equip(id)) say(`Empuñas ${WEAPONS[id].name.toLowerCase()}`);
     } else {
       say(`${displayNameOf(id)}: todavía no tiene uso`);
     }
+  };
+
+  /** Durability a piece of armour (worn or carried) is missing. */
+  const armorMissing = (id: string): number => {
+    const piece = ARMOR[id];
+    if (!piece) return 0;
+    const worn = Object.values(inventory.worn()).find((entry) => entry?.id === id);
+    const carried = inventory.entries().find((entry) => entry.id === id)?.durability;
+    const current = worn?.durability ?? carried;
+    return current === undefined ? 0 : Math.max(0, piece.durability - current);
   };
 
   hud.onShelterAction((action) => {
@@ -248,7 +269,21 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   hud.onItemAction((action, id) => {
     const name = displayNameOf(id);
     if (action === 'use') return useItem(id);
-    if (action === 'equip') return useItem(id);
+    if (action === 'equip' || action === 'wear') return useItem(id);
+    if (action === 'unwear') {
+      const why = ARMOR[id] ? inventory.unwear(ARMOR[id].slot) : 'No es equipo';
+      return say(why ?? `Te quitas: ${name.toLowerCase()}`, why ? 'bad' : 'info');
+    }
+    if (action === 'mend') {
+      const here = player.simulationPosition();
+      if (!shelter.isHome(here.x, here.z)) return say('El equipo se repara en tu refugio', 'bad');
+      const missing = armorMissing(id);
+      const cost = Math.ceil(missing / ARMOR_REPAIR_POINTS);
+      if (cost === 0) return say('Está entero');
+      if (!inventory.consume('scrap', cost)) return say(`Necesitas ${cost} de chatarra para repararlo`, 'bad');
+      inventory.mend(id);
+      return say(`Reparas: ${name.toLowerCase()} (${cost} de chatarra)`, 'good');
+    }
     if (action === 'reload') {
       // From the backpack, as in Resident Evil, reloading takes no time: the game is paused.
       const moved = inventory.reload(id);
@@ -260,19 +295,19 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     if (action === 'store') {
       if (!atHome) return say('El baúl está en tu refugio', 'bad');
       const stored = stash.store(inventory, id);
-      if (stored) say(`Guardas ${name}${WEAPONS[id] ? '' : ` ×${stored.count}`} en el baúl`);
+      if (stored) say(`Guardas ${name}${WEAPONS[id] || ARMOR[id] ? '' : ` ×${stored.count}`} en el baúl`);
       return;
     }
     if (action === 'take') {
       if (!atHome) return say('El baúl está en tu refugio', 'bad');
       const moved = stash.take(inventory, id);
-      if (moved > 0) say(`Sacas ${name}${WEAPONS[id] ? '' : ` ×${moved}`} del baúl`);
+      if (moved > 0) say(`Sacas ${name}${WEAPONS[id] || ARMOR[id] ? '' : ` ×${moved}`} del baúl`);
       else say(`No te cabe ${name.toLowerCase()} en la mochila`, 'bad');
       return;
     }
     const dropped = inventory.extract(id);
     if (!dropped) return;
-    say(`Tiras ${name}${WEAPONS[id] ? '' : ` ×${dropped.count}`}`, 'bad');
+    say(`Tiras ${name}${WEAPONS[id] || ARMOR[id] ? '' : ` ×${dropped.count}`}`, 'bad');
     // A dropped gun's rounds go back to the backpack if there is room.
     if (dropped.loaded) {
       const ammo = WEAPONS[id].ammo;
@@ -552,8 +587,15 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
           },
         }
       : null;
-    horde.fixedUpdate(step, position, (damage) => {
-      const fatal = player.takeDamage(damage);
+    horde.fixedUpdate(step, position, (damage, from) => {
+      // Through the armour: the shield only stops blows from the front, and
+      // is slung on the back with a two-handed gun.
+      const facing = player.facing();
+      const toZombie = Math.atan2(from.x - position.x, from.z - position.z);
+      const front = Math.abs(Math.atan2(Math.sin(toZombie - facing), Math.cos(toZombie - facing))) < ARMOR_FRONT_ANGLE;
+      const hit = inventory.absorb(damage, { front, twoHanded: inventory.equipped().size >= 2 });
+      for (const id of hit.broken) say(`Se te ha roto: ${displayNameOf(id).toLowerCase()}`, 'bad');
+      const fatal = player.takeDamage(hit.damage);
       if (fatal) {
         looting.cancel();
         say('Te han derribado', 'bad');
@@ -572,7 +614,16 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     ]);
   };
 
+  let gearKey = '';
   const render = (alpha: number, dt: number): void => {
+    // The avatar wears what the inventory says, shield up unless a long gun is in hand.
+    const wornNow = inventory.worn();
+    const shieldUp = inventory.equipped().size < 2;
+    const nextGear = `${wornNow.head?.id}|${wornNow.torso?.id}|${wornNow.shield?.id}|${shieldUp}`;
+    if (nextGear !== gearKey) {
+      gearKey = nextGear;
+      player.setGear({ head: wornNow.head?.id, torso: wornNow.torso?.id, shield: wornNow.shield?.id, shieldUp });
+    }
     shelterVisual.update(dt, shelter.current(), shelter.stats());
     player.render(alpha, dt);
 
@@ -699,6 +750,9 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       items: inventory.list(),
       backpack: inventory.capacity(),
       pack: inventory.entries(),
+      worn: inventory.worn(),
+      protection: inventory.protection(inventory.equipped().size >= 2),
+      armorRepairPoints: ARMOR_REPAIR_POINTS,
       magazines: inventory.magazines(),
       reload: reloading ? { id: reloading.id, progress: 1 - Math.max(0, reloading.until - clock) / reloading.total } : null,
       stash: shelter.isHome(simulation.x, simulation.z) ? stash.entries() : null,
