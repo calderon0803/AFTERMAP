@@ -116,9 +116,12 @@ docs/              decisión tecnológica, arquitectura, pipeline
 
 Decisiones que mantienen el coste plano al crecer el mundo:
 
-- **Un draw call por capa y chunk**: edificios, viales y áreas se fusionan en una sola
-  malla cada uno; el color va en los vértices. La horda entera es otra llamada más,
-  mediante instanciado.
+- **Mallas fusionadas, no un draw call por edificio**: viales y áreas, una malla por
+  chunk; edificios, una por tesela de 64 m, para que la cámara y las sombras descarten lo
+  que no ven. El color va en los vértices. La horda entera es otra llamada más, mediante
+  instanciado, y solo dibuja los infectados vivos.
+- **LOD por zoom**: con la cámara alejada, los edificios se dibujan con las huellas
+  simplificadas (la mitad de triángulos, sin diferencia visible a esa escala).
 - **Geometría en Web Workers**: extruir cientos de huellas nunca bloquea el hilo que dibuja.
 - **Tres radios independientes**: lo que se dibuja (3 chunks), lo que tiene colisión
   (1 chunk) y lo que se conserva en memoria (5 chunks).
@@ -126,8 +129,9 @@ Decisiones que mantienen el coste plano al crecer el mundo:
   cajas de los edificios que el streaming ya tiene en memoria.
 - **Paso fijo a 60 Hz** con interpolación en el render.
 
-Medidas en ejecución (Torrelavega, 5.728 edificios, 169 chunks, 42 infectados):
-~39 draw calls, ~28.000 triángulos y ~1 ms de CPU por frame con 49 chunks cargados.
+Medidas en ejecución (Torrelavega, 4.476 edificios, 330 chunks, ~20 infectados, 49 chunks
+cargados): 77–177 draw calls según el zoom, ~36.000–43.000 triángulos por frame sombras
+incluidas y ~1,5 ms de CPU por frame.
 
 ## Licencias y atribución
 

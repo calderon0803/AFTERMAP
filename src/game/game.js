@@ -375,6 +375,7 @@ export const createGame = async ({ canvas, hud }) => {
     const visual = player.position();
     camera.setTarget(visual);
     camera.update(dt);
+    chunkManager.setDetail(camera.getViewSize());
     followSun(visual);
 
     const simulation = player.simulationPosition();

@@ -14,7 +14,7 @@
 
 import * as THREE from 'three';
 
-import { STREAMING, WORLD_PATH } from '../config/game.config.js';
+import { BUILDING_LOD, STREAMING, WORLD_PATH } from '../config/game.config.js';
 import { chunkDistance, chunkIndexOf, chunkKey, parseChunkKey } from '../shared/chunks.js';
 import { createFootprintGrid } from './footprint-grid.js';
 import { createWorldMaterials } from './materials.js';
@@ -60,6 +60,8 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
   let nextWorker = 0;
 
   const stats = { ready: 0, loading: 0, withPhysics: 0, triangles: 0, buildings: 0 };
+  /** Whether the simplified building meshes are the ones drawn (camera zoomed out). */
+  let simplified = false;
 
   // ----------------------------------------------------------------- helpers
 
@@ -101,27 +103,37 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
       group.add(mesh);
       geometries.push(mesh.geometry);
     }
-    if (built.buildings) {
-      // Each chunk gets its own clone so the ones standing between the camera
-      // and the player can fade on their own. Clones share the compiled
-      // program, so this costs memory, not draw calls.
-      record.buildingMaterial = materials.buildings.clone();
-      const mesh = new THREE.Mesh(toGeometry(built.buildings), record.buildingMaterial);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      mesh.userData.chunkKey = built.key;
-      group.add(mesh);
-      geometries.push(mesh.geometry);
-      record.buildingMesh = mesh;
-    }
+    record.tiles = built.buildingTiles.map((tile) => {
+      // Each tile gets its own material clone so the ones standing between the
+      // camera and the player can fade on their own. Clones share the compiled
+      // program, so this costs memory, not shader compiles.
+      const material = materials.buildings.clone();
+      const makeMesh = (arrays) => {
+        const mesh = new THREE.Mesh(toGeometry(arrays), material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        group.add(mesh);
+        geometries.push(mesh.geometry);
+        return mesh;
+      };
+      const full = makeMesh(tile.full);
+      // Picking and occlusion always ray-test the full mesh, even while the
+      // LOD one is drawn: raycasts ignore visibility, and the full mesh is the
+      // exact shape with the face -> building map.
+      full.userData.chunkKey = built.key;
+      full.userData.faceToBuilding = tile.faceToBuilding;
+      const lod = makeMesh(tile.lod);
+      full.visible = !simplified;
+      lod.visible = simplified;
+      return { full, lod, material };
+    });
 
     scene.add(group);
 
     record.group = group;
     record.geometries = geometries;
     record.meta = built.meta;
-    record.faceToBuilding = built.faceToBuilding;
     record.collision = built.collision;
     record.minimap = built.minimap;
     {
@@ -130,8 +142,10 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
         ? createFootprintGrid(built.minimap, cx * chunkSize, cz * chunkSize, chunkSize)
         : null;
     }
+    // What the chunk draws at full detail (LOD meshes excluded).
+    const lodGeometries = new Set(record.tiles.map((tile) => tile.lod.geometry));
     record.triangles = geometries.reduce(
-      (sum, geometry) => sum + geometry.getAttribute('position').count / 3,
+      (sum, geometry) => sum + (lodGeometries.has(geometry) ? 0 : geometry.getAttribute('position').count / 3),
       0,
     );
     record.state = 'ready';
@@ -208,7 +222,7 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     if (record.group) {
       scene.remove(record.group);
       for (const geometry of record.geometries ?? []) geometry.dispose();
-      record.buildingMaterial?.dispose();
+      for (const tile of record.tiles ?? []) tile.material.dispose();
     }
     if (record.hasPhysics) physics.removeChunk(key);
 
@@ -343,8 +357,13 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
    * Meshes a raycaster can hit, for building picking.
    * @returns {THREE.Mesh[]}
    */
-  const pickables = () =>
-    [...chunks.values()].map((record) => record.buildingMesh).filter(Boolean);
+  const pickables = () => {
+    const meshes = [];
+    for (const record of chunks.values()) {
+      for (const tile of record.tiles ?? []) meshes.push(tile.full);
+    }
+    return meshes;
+  };
 
   /**
    * Resolves a raycast hit into the real cartographic feature behind it.
@@ -353,8 +372,9 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
    */
   const featureAt = (hit) => {
     const record = chunks.get(hit.object.userData.chunkKey);
-    if (!record?.faceToBuilding || hit.faceIndex == null) return null;
-    return record.meta[record.faceToBuilding[hit.faceIndex]] ?? null;
+    const faceToBuilding = hit.object.userData.faceToBuilding;
+    if (!record?.meta || !faceToBuilding || hit.faceIndex == null) return null;
+    return record.meta[faceToBuilding[hit.faceIndex]] ?? null;
   };
 
   /**
@@ -425,7 +445,7 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
    *
    * An isometric camera spends half its time behind a roof. The player gets a
    * silhouette drawn through walls, but zombies and the street do not, so the
-   * blocking chunk is faded out instead of leaving the player blind.
+   * blocking tile of buildings is faded out instead of leaving the player blind.
    *
    * @param {number} dt frame seconds
    * @param {Set<THREE.Object3D>} occluders meshes the camera ray hit
@@ -434,19 +454,38 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     const lerp = 1 - Math.exp(-OCCLUSION_LAMBDA * dt);
 
     for (const record of chunks.values()) {
-      const material = record.buildingMaterial;
-      if (!material) continue;
+      for (const tile of record.tiles ?? []) {
+        const { material } = tile;
+        const target = occluders.has(tile.full) ? OCCLUSION_OPACITY : 1;
+        if (material.opacity === target) continue;
+        const opacity = material.opacity + (target - material.opacity) * lerp;
+        material.opacity = Math.abs(opacity - target) < 0.004 ? target : opacity;
 
-      const target = occluders.has(record.buildingMesh) ? OCCLUSION_OPACITY : 1;
-      const opacity = material.opacity + (target - material.opacity) * lerp;
-      material.opacity = Math.abs(opacity - target) < 0.004 ? target : opacity;
+        const transparent = material.opacity < 0.99;
+        if (material.transparent !== transparent) {
+          material.transparent = transparent;
+          // A faded wall must stop hiding what is behind it, or there is no point.
+          material.depthWrite = !transparent;
+          material.needsUpdate = true;
+        }
+      }
+    }
+  };
 
-      const transparent = material.opacity < 0.99;
-      if (material.transparent !== transparent) {
-        material.transparent = transparent;
-        // A faded wall must stop hiding what is behind it, or there is no point.
-        material.depthWrite = !transparent;
-        material.needsUpdate = true;
+  /**
+   * Picks the building detail for the current zoom (see BUILDING_LOD).
+   * @param {number} viewSize camera frustum height, meters
+   */
+  const setDetail = (viewSize) => {
+    const wanted = simplified
+      ? viewSize >= BUILDING_LOD.SWITCH_BACK_VIEW_SIZE
+      : viewSize >= BUILDING_LOD.SWITCH_VIEW_SIZE;
+    if (wanted === simplified) return;
+    simplified = wanted;
+    for (const record of chunks.values()) {
+      for (const tile of record.tiles ?? []) {
+        tile.full.visible = !simplified;
+        tile.lod.visible = simplified;
       }
     }
   };
@@ -480,6 +519,7 @@ export const createChunkManager = ({ scene, physics, manifest }) => {
     buildingNear,
     isInsideBuilding,
     updateOcclusion,
+    setDetail,
     dispose,
   };
 };

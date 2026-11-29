@@ -31,15 +31,18 @@ const LEG_SPREAD = 0.17;
 /**
  * Part definitions shared by both builders.
  * @param {CrewmateColors} colors
+ * @param {number} [detail] fraction of the full tessellation (1 = the player's)
  * @returns {{ name: string, geometry: THREE.BufferGeometry, position: [number, number, number], scale?: [number, number, number], color: number }[]}
  */
-const crewmateParts = (colors) => {
+const crewmateParts = (colors, detail = 1) => {
   const legs = colors.legs ?? colors.body;
+  /** Segment count scaled by detail, never below what keeps the shape readable. */
+  const seg = (full, minimum) => Math.max(minimum, Math.round(full * detail));
 
   return [
     {
       name: 'body',
-      geometry: new THREE.CapsuleGeometry(BODY_RADIUS, BODY_LENGTH, 6, 16),
+      geometry: new THREE.CapsuleGeometry(BODY_RADIUS, BODY_LENGTH, seg(6, 3), seg(16, 8)),
       position: [0, BODY_CENTRE_Y, 0],
       // Flattened front to back: a bean, not a sausage.
       scale: [1, 1, 0.82],
@@ -47,27 +50,27 @@ const crewmateParts = (colors) => {
     },
     {
       name: 'pack',
-      geometry: new THREE.CapsuleGeometry(0.19, 0.34, 4, 10),
+      geometry: new THREE.CapsuleGeometry(0.19, 0.34, seg(4, 2), seg(10, 6)),
       position: [0, BODY_CENTRE_Y - 0.04, -0.33],
       scale: [1.2, 1, 0.62],
       color: colors.body,
     },
     {
       name: 'visor',
-      geometry: new THREE.SphereGeometry(0.25, 16, 12),
+      geometry: new THREE.SphereGeometry(0.25, seg(16, 8), seg(12, 6)),
       position: [0, BODY_CENTRE_Y + 0.21, 0.26],
       scale: [1.22, 0.78, 0.5],
       color: colors.visor,
     },
     {
       name: 'legLeft',
-      geometry: new THREE.CapsuleGeometry(0.13, 0.12, 4, 10),
+      geometry: new THREE.CapsuleGeometry(0.13, 0.12, seg(4, 2), seg(10, 6)),
       position: [-LEG_SPREAD, LEG_HEIGHT / 2, 0],
       color: legs,
     },
     {
       name: 'legRight',
-      geometry: new THREE.CapsuleGeometry(0.13, 0.12, 4, 10),
+      geometry: new THREE.CapsuleGeometry(0.13, 0.12, seg(4, 2), seg(10, 6)),
       position: [LEG_SPREAD, LEG_HEIGHT / 2, 0],
       color: legs,
     },
@@ -150,13 +153,14 @@ export const createCrewmate = (colors) => {
 /**
  * The same crewmate merged into one vertex-coloured geometry.
  * @param {CrewmateColors} colors
- * @param {{ hunch?: number }} [options] forward lean, radians, for the zombies
+ * @param {{ hunch?: number, detail?: number }} [options] forward lean (radians) and
+ *   tessellation fraction, both for the zombies
  * @returns {THREE.BufferGeometry}
  */
-export const buildCrewmateGeometry = (colors, { hunch = 0 } = {}) => {
+export const buildCrewmateGeometry = (colors, { hunch = 0, detail = 1 } = {}) => {
   const pieces = [];
 
-  for (const part of crewmateParts(colors)) {
+  for (const part of crewmateParts(colors, detail)) {
     const geometry = part.geometry;
     if (part.scale) geometry.scale(...part.scale);
     geometry.translate(...part.position);

@@ -170,7 +170,9 @@ Plan: **Node + Colyseus (MIT) + PostgreSQL/PostGIS**.
    dependencia de desarrollo para ejecutar la física en Node, que no carga la otra.
 7. **WebGL2.** Sin fallback a WebGL1 (irrelevante a estas alturas) y sin WebGPU todavía;
    Three.js permitirá migrar el renderer sin reescribir la escena.
-8. **Sin LOD real de edificios.** Hoy el LOD es binario (se dibuja o no, por radio). Con
-   ciudades densas habrá que añadir siluetas fusionadas para el anillo lejano.
+8. **LOD por zoom, no por distancia.** Con cámara ortográfica nada encoge al alejarse:
+   lo lejano simplemente queda fuera de pantalla. Por eso los edificios van en teselas de
+   64 m (el descarte por cámara y por sombra trabaja por malla) y la versión simplificada
+   se elige por el zoom de la cámara, no por la distancia al jugador.
 9. **Sin autoridad de servidor.** El cliente es autoritativo: aceptable en un prototipo
    monojugador, inaceptable el día que haya progresión persistente.
