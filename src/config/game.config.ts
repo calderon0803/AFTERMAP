@@ -155,6 +155,25 @@ export const ZOMBIES = {
   VISOR_COLOR: 0x2f3a2a,
 };
 
+/** Bars floating over each zombie. */
+export const HEALTH_BARS = {
+  /** Size in meters when zoomed in... */
+  WIDTH: 0.9,
+  HEIGHT: 0.13,
+  /** ...and the least they shrink to on screen, in CSS pixels, when zoomed out. */
+  MIN_WIDTH_PX: 28,
+  MIN_HEIGHT_PX: 5,
+  /** Frame thickness in meters (never under one pixel). */
+  BORDER: 0.02,
+  /** Centre of the bar above the ground, meters, for a zombie of scale 1 (its head is at ~1.7). */
+  OFFSET_Y: 2.05,
+  FRAME_COLOR: 0x111111,
+  TRACK_COLOR: 0x3a1414,
+  HIGH_COLOR: 0x5fd35a,
+  MID_COLOR: 0xe8c547,
+  LOW_COLOR: 0xd9412e,
+};
+
 /** Looting. */
 export const LOOT = {
   /** How close to a facade the player has to be. */

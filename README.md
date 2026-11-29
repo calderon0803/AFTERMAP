@@ -54,7 +54,7 @@ Apareces en una calle de Torrelavega con las manos vacías.
   segundos en un bajo pequeño hasta más de un minuto en un bloque. Moverse cancela el
   registro, y un edificio vacío no vuelve a dar nada.
 - **Los infectados** vagan hasta que te ven, y entonces no paran. El ruido los atrae:
-  disparar mucho, y registrar un edificio también.
+  disparar mucho, y registrar un edificio también. Cada uno lleva encima su barra de vida.
 - **Las armas** van de los puños a un rifle, pasando por la palanca, la pistola y la
   escopeta. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
 - **El hambre y la sed** bajan con el tiempo, más rápido si corres. A cero te quitan
@@ -130,7 +130,7 @@ Decisiones que mantienen el coste plano al crecer el mundo:
 - **Mallas fusionadas, no un draw call por edificio**: viales y áreas, una malla por
   chunk; edificios, una por tesela de 64 m, para que la cámara y las sombras descarten lo
   que no ven. El color va en los vértices. La horda entera es otra llamada más, mediante
-  instanciado, y solo dibuja los infectados vivos.
+  instanciado, y solo dibuja los infectados vivos; sus barras de vida, otra.
 - **LOD por zoom**: con la cámara alejada, los edificios se dibujan con las huellas
   simplificadas (la mitad de triángulos, sin diferencia visible a esa escala).
 - **Geometría en Web Workers**: extruir cientos de huellas nunca bloquea el hilo que dibuja.

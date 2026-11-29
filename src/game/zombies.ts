@@ -37,8 +37,9 @@ type Zombie = {
 };
 import * as THREE from 'three';
 
-import { ZOMBIES } from '../config/game.config.ts';
+import { HEALTH_BARS, ZOMBIES } from '../config/game.config.ts';
 import { buildCrewmateGeometry } from './avatar.ts';
+import { createHealthBars } from './health-bars.ts';
 
 const EYE_HEIGHT = 1.2;
 const WANDER_INTERVAL = 4;
@@ -58,6 +59,8 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
   mesh.count = 0;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(mesh);
+
+  const bars = createHealthBars(scene, ZOMBIES.MAX_ALIVE);
 
   const dummy = new THREE.Object3D();
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -253,16 +256,21 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
 
     },
 
-    /** Refreshes the instance matrices. Called once per rendered frame. */
-    render: () => {
+    /**
+     * Refreshes the instance matrices and health bars. Called once per rendered frame.
+     * @param metersPerPixel world meters per screen pixel, so bars keep a readable size
+     */
+    render: (metersPerPixel: number) => {
       // Live zombies go to the first instance slots and mesh.count stops
       // there: dead pool entries used to be drawn as zero-scaled copies, which
       // still cost their triangles twice (camera and shadow pass).
       let liveCount = 0;
+      bars.begin();
 
       for (const zombie of pool) {
         if (!zombie.alive) continue;
-        dummy.position.set(zombie.x, groundOf(zombie) + Math.sin(zombie.bob) * 0.045, zombie.z);
+        const ground = groundOf(zombie);
+        dummy.position.set(zombie.x, ground + Math.sin(zombie.bob) * 0.045, zombie.z);
         dummy.rotation.set(0, zombie.facing, Math.sin(zombie.bob * 0.5) * 0.05);
         dummy.scale.setScalar(zombie.scale);
         dummy.updateMatrix();
@@ -272,8 +280,11 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
         tint.copy(flashing ? FLASH_COLOR : BASE_COLOR);
         mesh.setColorAt(liveCount, tint);
         liveCount += 1;
+
+        bars.add(zombie.x, ground + HEALTH_BARS.OFFSET_Y * zombie.scale, zombie.z, zombie.health / ZOMBIES.HEALTH);
       }
       mesh.count = liveCount;
+      bars.end(metersPerPixel);
 
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -349,6 +360,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
     },
 
     dispose: () => {
+      bars.dispose();
       scene.remove(mesh);
       geometry.dispose();
       material.dispose();
