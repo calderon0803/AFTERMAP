@@ -125,12 +125,13 @@ export const SAVE = {
 /** The infected. */
 export const ZOMBIES = {
   /** Active zombies around the player. Cost is bounded by this, not by the map. */
-  MAX_ALIVE: 42,
+  MAX_ALIVE: 14,
   /** Ring the horde is kept in, meters from the player. */
   SPAWN_MIN_DISTANCE: 34,
   SPAWN_MAX_DISTANCE: 72,
   DESPAWN_DISTANCE: 115,
-  SPAWNS_PER_SECOND: 3.5,
+  /** Refill rate: after clearing a street, a new one shows up every couple of seconds. */
+  SPAWNS_PER_SECOND: 0.5,
   HEALTH: 60,
   WALK_SPEED: 1.5,
   CHASE_SPEED: 3.6,

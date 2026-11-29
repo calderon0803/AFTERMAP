@@ -288,7 +288,8 @@ resuelven muros deslizando contra las cajas de los edificios que el chunk manage
 tiene, indexadas por chunk en una rejilla de 16 m (`src/world/footprint-grid.ts`): cada
 zombi pregunta varias veces por paso, y recorrer todas las cajas de los 9 chunks vecinos
 era lo más caro de la simulación (~2 ms por paso; ahora ~0,1 ms). Una sola `InstancedMesh` para toda la horda. Población fija alrededor del jugador
-(aparecen en un anillo, desaparecen al alejarse), vagan hasta verte —línea de visión por
+(hasta 14, que aparecen de uno en uno cada 2 s en un anillo de 34-72 m y desaparecen al
+alejarse), vagan hasta verte —línea de visión por
 rayo contra los colisionadores— y entonces persiguen. El ruido (disparos, registrar un
 edificio) los atrae.
 Cada zombi lleva su **barra de vida** encima (`src/game/health-bars.ts`, `HEALTH_BARS` en
