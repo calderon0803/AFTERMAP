@@ -475,6 +475,20 @@ kbd {
   color: var(--ui-danger);
 }
 
+/* Not found yet: a dim silhouette in a dashed slot. */
+.slot--missing {
+  border-style: dashed;
+  background: rgba(16, 18, 17, 0.45);
+}
+
+.slot--missing .slot__icon {
+  color: rgba(214, 206, 185, 0.18);
+}
+
+.slot--missing kbd {
+  opacity: 0.45;
+}
+
 .slot--active {
   border-color: var(--ui-accent);
   box-shadow: 0 0 0 1px var(--ui-accent) inset;
@@ -644,6 +658,10 @@ kbd {
 .pack__weapon-icon {
   width: 22px;
   height: 22px;
+}
+
+.pack__weapon--missing {
+  opacity: 0.35;
 }
 
 .pack__weapon--active {

@@ -16,7 +16,7 @@
 
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
 import { stackOf } from '../game/inventory.ts';
-import { displayNameOf, ITEMS, WEAPONS } from '../game/items.ts';
+import { displayNameOf, ITEMS, WEAPON_ORDER, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import { hydrateIcons, icon } from './icons.ts';
 
@@ -261,9 +261,10 @@ export const createHud = () => {
     nodes.inventory.replaceChildren(...tiles);
 
     nodes.packWeapons.replaceChildren(
-      ...data.weapons.map((id: string, index: number) => {
+      ...WEAPON_ORDER.map((id: string, index: number) => {
         const row = document.createElement('div');
-        row.className = `pack__weapon${id === data.weaponId ? ' pack__weapon--active' : ''}`;
+        const owned = data.weapons.includes(id);
+        row.className = `pack__weapon${id === data.weaponId ? ' pack__weapon--active' : ''}${owned ? '' : ' pack__weapon--missing'}`;
         const name = document.createElement('span');
         name.textContent = WEAPONS[id].name;
         row.append(keycap(String(index + 1)), icon(id, 'icon pack__weapon-icon'), name);
@@ -466,10 +467,19 @@ export const createHud = () => {
       if (nextHotbar !== hotbarKey) {
         hotbarKey = nextHotbar;
         nodes.weaponSlots.replaceChildren(
-          ...data.weapons.map((id: string, index: number) => {
+          // A slot per weapon, always: the ones not found yet show as dim
+          // silhouettes, so the player knows what there is to find and the
+          // keys never move.
+          ...WEAPON_ORDER.map((id: string, index: number) => {
             const weapon = WEAPONS[id];
+            const owned = data.weapons.includes(id);
             const slot = document.createElement('div');
-            slot.className = `slot${id === data.weaponId ? ' slot--active' : ''}`;
+            slot.className = `slot${id === data.weaponId ? ' slot--active' : ''}${owned ? '' : ' slot--missing'}`;
+            if (!owned) {
+              slot.title = `${weapon.name} · aún no la tienes`;
+              slot.append(keycap(String(index + 1)), icon(id, 'icon slot__icon'));
+              return slot;
+            }
             // Icon only: the name is in the tooltip, the key in the corner,
             // and firearms show the rounds left.
             slot.title = weapon.ammo ? `${weapon.name} · ${data.ammo} balas` : weapon.name;

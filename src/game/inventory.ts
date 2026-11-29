@@ -111,13 +111,17 @@ export const createInventory = () => {
       version += 1;
     },
 
-    /** @param slot 1-based */
-    selectSlot: (slot: number) => {
-      const owned = ownedWeapons();
-      if (slot >= 1 && slot <= owned.length) {
-        equipped = owned[slot - 1];
-        version += 1;
-      }
+    /**
+     * Each weapon has its own slot and key (1 fists ... 5 rifle), owned or not.
+     * @param slot 1-based
+     * @returns the weapon of that slot, and whether it is carried
+     */
+    selectSlot: (slot: number): { id: string | null; owned: boolean } => {
+      const id = WEAPON_ORDER[slot - 1] ?? null;
+      if (!id || !weapons.has(id)) return { id, owned: false };
+      equipped = id;
+      version += 1;
+      return { id, owned: true };
     },
 
     /** Changes whenever anything moved, so the HUD only redraws when it must. */
