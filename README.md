@@ -20,7 +20,8 @@ npm run world:cantabria   # genera el mundo: Cantabria (obligatorio la primera v
 npm run dev               # http://localhost:5173
 ```
 
-Sin red, `npm run world:demo` genera una ciudad sintética en un segundo.
+Requiere Node 22.6 o superior. Sin red, `npm run world:demo` genera una ciudad sintética
+en un segundo.
 
 El juego **no arranca sin mundo**: `public/world/` no está versionado porque es salida
 generada. Si falta, la pantalla de carga lo dice.
@@ -70,7 +71,8 @@ Apareces en una calle de Torrelavega con las manos vacías.
 | Render | [Three.js](https://threejs.org) (MIT) |
 | Geografía | Pipeline propio en Node, sin dependencias, sobre GeoJSON / OSM |
 | Física | [Rapier](https://rapier.rs) WASM (Apache-2.0) |
-| Build | [Vite](https://vite.dev) (MIT), JavaScript ESM + JSDoc |
+| Lenguaje | TypeScript en modo estricto (solo comprobación de tipos; nada se compila a mano) |
+| Build | [Vite](https://vite.dev) (MIT) |
 | Interfaz | DOM + CSS, sin framework |
 | Servidor | Nada todavía; interfaz de transporte preparada (Node + Colyseus) |
 

@@ -1,0 +1,26 @@
+{
+  // Type checking only: Vite (browser) and Node (pipeline, --experimental-strip-types)
+  // run the .ts sources by erasing the types, so nothing is ever emitted.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    "noEmit": true,
+    // Imports name the .ts file: Node's type stripping needs the real extension.
+    "allowImportingTsExtensions": true,
+    // Only syntax that type stripping can erase (no enums, namespaces or
+    // parameter properties): Node runs these files without compiling them.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true
+  },
+  "include": ["src", "tools", "vite.config.ts"]
+}

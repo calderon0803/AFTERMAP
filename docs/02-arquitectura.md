@@ -42,7 +42,7 @@ fixedUpdate(1/60 s)            render(alpha, dt)
   6 publicar snapshot           6 renderer.render()
 ```
 
-El bucle (`src/engine/loop.js`) acumula tiempo y ejecuta tantos pasos fijos como quepan,
+El bucle (`src/engine/loop.ts`) acumula tiempo y ejecuta tantos pasos fijos como quepan,
 con un tope por frame para que una pestaña en segundo plano no intente recuperar minutos.
 El sobrante se pasa como `alpha` al render, que interpola la posición del jugador.
 
@@ -57,7 +57,7 @@ tras tick y solo se detiene medio metro por debajo. Además, su *nudge* por defe
 largo de cada normal de contacto) se acumula sobre un suelo horizontal y hace que el
 personaje ascienda unos 6 mm/s hasta perder el contacto y caer.
 
-`src/physics/character.js` resuelve las dos cosas:
+`src/physics/character.ts` resuelve las dos cosas:
 
 - `setNormalNudgeFactor(0)`: nuestra colisión es suelo plano más muros verticales, donde no
   hay rincones en los que quedarse encajado.
@@ -85,7 +85,7 @@ ausente → en cola → descargando → construyendo (worker) → subiendo (1/fr
                                                                           destruido
 ```
 
-Tres radios, en `src/config/game.config.js`:
+Tres radios, en `src/config/game.config.ts`:
 
 | Radio | Valor | Qué controla |
 |---|---|---|
@@ -121,11 +121,11 @@ para poder desvanecerse sola).
 
 ## La costura del multijugador
 
-`src/net/transport.js` define la interfaz; `local-transport.js` la implementa en bucle
+`src/net/transport.ts` define la interfaz; `local-transport.ts` la implementa en bucle
 cerrado. Lo que ya está en su sitio:
 
 - la entrada es un **comando numerado** (`seq`), no una lectura del teclado desde el juego,
-- la simulación del personaje (`src/physics/character.js`) no importa Three.js ni toca el
+- la simulación del personaje (`src/physics/character.ts`) no importa Three.js ni toca el
   DOM: entra velocidad deseada, sale posición,
 - los snapshots son datos planos.
 
@@ -137,7 +137,7 @@ las entidades remotas.
 
 - **Ejes**: Y arriba, +X este, +Z sur. El norte es −Z.
 - **Unidades**: metros. Siempre. La conversión a grados vive solo en
-  `src/shared/projection.js`.
+  `src/shared/projection.ts`.
 - **Origen**: el punto geográfico de `config/world.config.json`, que el pipeline escribe en
   el manifiesto y el cliente lee de ahí.
 - **Chunks**: cuadrados de 256 m indexados por `cx_cz`, con `cx = floor(x / 256)`.

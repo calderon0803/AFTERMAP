@@ -24,6 +24,7 @@ npm run world:cantabria   # el mundo del juego: toda Cantabria (descarga ~36 MB 
 npm run dev               # http://localhost:5173
 ```
 
+Hace falta **Node 22.6 o superior**: el pipeline es TypeScript y Node lo ejecuta directamente.
 `npm run world:demo` genera en su lugar la ciudad sintética, sin red y en un segundo.
 `public/world/` **no está versionado**: es salida del pipeline y se regenera. Si falta,
 la pantalla de carga lo dice con el comando exacto.
@@ -37,7 +38,7 @@ Controles: en el propio HUD, abajo. Resumen: `WASD` moverse, `Shift` correr,
 **Necesita aceleración por hardware en el navegador.** Sin ella, WebGL se dibuja con el
 procesador (SwiftShader, WARP) y el juego cae por debajo de 30 fps hasta en una RTX 3070
 que con aceleración pasa de 120. El juego lo detecta al arrancar (`detectGpu` en
-`src/engine/renderer.js`): la fila **GPU** del HUD dice «sin aceleración» en rojo, avisa
+`src/engine/renderer.ts`): la fila **GPU** del HUD dice «sin aceleración» en rojo, avisa
 en el registro y aplica `RENDER.SOFTWARE` (resolución 0,75, sin MSAA ni sombras). Si
 alguien dice que va lento, mira esa fila antes que el código.
 
@@ -51,7 +52,8 @@ con las alternativas descartadas y por qué. En una línea cada una:
 | Render | **Three.js** | Librería, no framework: el streaming y los draw calls son nuestros |
 | Geografía | **Pipeline propio en Node**, cero dependencias | Proyectar/trocear/recortar son ~300 líneas; GDAL y PostGIS llegarán con el relieve y el servidor |
 | Física | **Rapier** (Apache-2.0) | El mismo motor corre en Node: simulación autoritativa futura con el mismo código |
-| Build | **Vite** + JavaScript ESM + JSDoc | Restricción del proyecto: nada de TypeScript |
+| Lenguaje | **TypeScript estricto** (sin emitir) | Tipos compartidos entre pipeline, worker y juego; Vite y Node solo borran los tipos |
+| Build | **Vite** | Workers y WASM nativos, HMR instantáneo |
 | UI | **DOM + CSS** sin framework | Son unas decenas de nodos; un framework competiría con el bucle |
 | Servidor | **Ninguno**, costura preparada | Paso fijo 60 Hz, comandos numerados, interfaz de transporte |
 
@@ -68,7 +70,7 @@ tools/                     pipeline (Node, offline): Geofabrik/PBF | Overpass | 
 data/raw/                  descargas (extracto .osm.pbf, JSON de Overpass), sin versionar
 public/world/              salida: manifest.json + regions/<rx>_<rz>.pack  (generado)
 src/
-  config/game.config.js    TODAS las constantes de ajuste (streaming, cámara, zombis, saqueo…)
+  config/game.config.ts    TODAS las constantes de ajuste (streaming, cámara, zombis, saqueo…)
   shared/                  proyección, chunks, formato de chunk y de región, índice de
                            polígono (lo usan pipeline y cliente)
   engine/                  renderer, cámara isométrica, bucle de paso fijo, entrada
@@ -81,7 +83,7 @@ docs/                      decisión tecnológica, arquitectura, pipeline
 ```
 
 Lectura recomendada en este orden: `docs/02-arquitectura.md` →
-`src/game/game.js` (orden de un frame) → `src/world/chunk-manager.js` (streaming).
+`src/game/game.ts` (orden de un frame) → `src/world/chunk-manager.ts` (streaming).
 
 ## 5. Trampas que ya costaron caras
 
@@ -95,7 +97,7 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    hacia el suelo, `snapToGround`, reposar la cápsula al margen) y cada intento fallaba en
    otras direcciones; además el *nudge* sobre el suelo hacía despegar al personaje y
    `snapToGround` lo hundía medio metro.
-   Solución en `src/physics/character.js`: el controlador **filtra el terreno**
+   Solución en `src/physics/character.ts`: el controlador **filtra el terreno**
    (`physics.isTerrain`) y solo choca con muros; el suelo lo resuelve un **anclaje por
    rayo** (apoyo, aterrizaje, bajar escalones). Contra muros el *nudge* por defecto
    (1e-4) **es necesario**: sin él, rozar una fachada frenaba al personaje a la mitad.
@@ -111,7 +113,7 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    una cámara isométrica no las ve nunca. Por eso el sol está a ~27°.
 4. **Relación de aspecto NaN.** Un `resize` con altura 0 (panel oculto) producía
    `camera.left = NaN` y **toda la vista en blanco**, sin ningún error en consola.
-   Hay guardas en `iso-camera.js` y `renderer.js`; si alguna vez ves la pantalla lisa,
+   Hay guardas en `iso-camera.ts` y `renderer.ts`; si alguna vez ves la pantalla lisa,
    mira ahí primero.
 5. **Oclusión isométrica.** La mitad del tiempo el jugador está detrás de un tejado.
    El jugador tiene silueta sin test de profundidad, y la tesela de edificios (64 m) que
@@ -122,7 +124,7 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    `npm run world:osm` funciona (Torrelavega: ~8 MB, ~40 s, 4476 edificios), pero la
    instancia pública a veces responde 502/503/429: el cliente reintenta solo. Para iterar
    sobre el conversor, descarga una vez a `data/raw/` y usa `world:file`.
-   Lo que los datos reales obligaron a resolver (en `tools/lib/osm-to-features.js`):
+   Lo que los datos reales obligaron a resolver (en `tools/lib/osm-to-features.ts`):
    contornos de multipolígono partidos en varias vías (se cosen), patios (anillos
    interiores, ahora huecos con muros), túneles y edificios subterráneos (fuera),
    marquesinas y tejadillos `building=roof|carport` (fuera: saldrían como bloques
@@ -154,7 +156,8 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
 
 El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 
-- `npm run build` detecta errores de importación en 2 segundos.
+- `npm run typecheck` (TypeScript estricto, ~2 s) es lo primero: caza errores de tipos e
+  importaciones en todo el proyecto. `npm run build` lo incluye.
 - El juego expone `window.aftermap.debug` con `{ scene, renderer, camera, physics,
   player, chunkManager, horde, inventory, needs, shelter, looting, manifest }`. Desde la
   consola se puede teletransportar al jugador, contar zombis, forzar saqueos o medir alturas.
@@ -162,7 +165,7 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
   `window.aftermap.resetSave()`: borrar `localStorage` a mano no basta, porque el guardado
   de `pagehide` lo vuelve a escribir al recargar. `window.aftermap.save()` fuerza un guardado.
 - Para simular entrada sin manos: `window.dispatchEvent(new KeyboardEvent('keydown',
-  { code: 'KeyW' }))`. Las acciones mantenidas tienen *latch* (`src/engine/input.js`):
+  { code: 'KeyW' }))`. Las acciones mantenidas tienen *latch* (`src/engine/input.ts`):
   un `keydown` seguido de `keyup` sin frame en medio cuenta igualmente durante un tick,
   así que un toque instantáneo basta para probar saltos o ataques.
 - **Para ir a cualquier sitio de Cantabria**: `window.aftermap.debug.player.teleport({ x, z })`
@@ -179,7 +182,7 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 
 **Mundo: Cantabria entera.** `npm run world:cantabria` descarga el extracto regional de
 Geofabrik (`data/raw/cantabria-latest.osm.pbf`, 36 MB) y lo lee con un lector PBF propio
-sin dependencias (`tools/lib/pbf-reader.js`, tres pasadas para no tener en memoria los
+sin dependencias (`tools/lib/pbf-reader.ts`, tres pasadas para no tener en memoria los
 nodos que nadie usa: 4,4 millones leídos en ~3 s). Resultado: **109.177 edificios,
 82.763 chunks en 393 regiones, 25 MB**, en ~30 s y menos de 1 GB de memoria. Pipeline en
 `tools/`: obtiene datos (Geofabrik/PBF, Overpass, fichero o generador),
@@ -190,7 +193,7 @@ un chunk. El generador sintético admite **costa** o **río** (`config/world.con
 Torrelavega usa río, con las calles paralelas al cauce suprimidas y las perpendiculares
 cruzándolo como puentes.
 
-**Frontera** (`tools/lib/boundary.js`, `config.boundary`). La de Cantabria sale de su
+**Frontera** (`tools/lib/boundary.ts`, `config.boundary`). La de Cantabria sale de su
 relación administrativa en el propio extracto (349013: la costa, los islotes y el enclave
 de Villaverde). Solo existe lo que queda dentro: edificios por centroide, calles tramo a
 tramo; toda celda de tierra es un chunk, aunque esté vacía, y en las que cruza la frontera
@@ -198,17 +201,17 @@ el suelo se recorta a la forma de la tierra (áreas `land`), así que la costa e
 una escalera de cuadrados. Fuera se ve un plano de mar oscuro que sigue al jugador. La
 frontera simplificada a 8 m va en el manifiesto: **el jugador no puede cruzarla** (se
 desliza por ella, `player.constrainTo`), los zombis tampoco y el minimapa la dibuja. El
-índice de polígono por bandas (`src/shared/polygon-index.js`) responde «¿dentro?» en
+índice de polígono por bandas (`src/shared/polygon-index.ts`) responde «¿dentro?» en
 microsegundos con un contorno de miles de vértices.
 
-**Formato en disco: paquetes de región** (`src/shared/region-pack.js`). 82.763 ficheros
+**Formato en disco: paquetes de región** (`src/shared/region-pack.ts`). 82.763 ficheros
 sueltos serían inmanejables, así que los chunks van en paquetes de 16×16 (4 km), con una
 tabla al principio y cada chunk comprimido en gzip (los servidores estáticos rara vez
 comprimen binarios; el navegador descomprime gzip de forma nativa). El juego lee la tabla
 con una petición HTTP Range de 2 KB y luego pide solo los bytes de cada chunk. El
 manifiesto ya no lista chunks: solo las regiones y la frontera (123 KB).
 
-**Formato de chunk** (`src/shared/chunk-codec.js`). Binario, compartido por el pipeline
+**Formato de chunk** (`src/shared/chunk-codec.ts`). Binario, compartido por el pipeline
 (codifica en Node) y el worker (decodifica). Coordenadas en **centímetros enteros
 relativos a la esquina del chunk**, como diferencias entre vértices consecutivos en
 *varint* zigzag; cadenas (ids, tipos, nombres) en una tabla sin repetir. Es **sin
@@ -218,7 +221,7 @@ Torrelavega: 0,75 MB frente a 2,0 MB en JSON (0,45 frente a 0,62 MB con gzip).
 tiene el mundo. Cambiar el formato exige subir `CHUNK_FORMAT_VERSION`, y el
 juego pide entonces regenerar el mundo.
 
-**Streaming** (`src/world/chunk-manager.js`, `chunk-worker.js`). Tres radios
+**Streaming** (`src/world/chunk-manager.ts`, `chunk-worker.ts`). Tres radios
 independientes: dibujo 3 chunks, colisión 1, memoria 5. El **worker hace todo el camino**
 de un chunk: petición Range, gzip, decodificación y geometría; el hilo principal solo
 sube buffers terminados. La cola va por cercanía y, a igual distancia, primero lo que
@@ -239,7 +242,7 @@ malla, y un chunk de 256 m es mucho más grande que lo que ve la cámara isomét
 caja de sombras: con una malla por chunk se dibujaban enteros todos los que la vista
 rozaba. Cada edificio va a la tesela que contiene el centro de su huella, y cada tesela
 tiene su material (la oclusión desvanece 64 m, no un chunk) y **dos mallas**: la completa
-y otra con las huellas simplificadas a 1 m (Douglas-Peucker, `src/world/ring-simplify.js`),
+y otra con las huellas simplificadas a 1 m (Douglas-Peucker, `src/world/ring-simplify.ts`),
 con el 48 % de los triángulos. Con cámara ortográfica nada encoge con la distancia, así que
 el LOD lo decide el **zoom**: la simplificada se dibuja desde 150 m de altura de vista (y
 vuelve la completa por debajo de 135). El rayo de oclusión y el clic derecho siempre
@@ -256,16 +259,16 @@ Ahora solo se dibujan los vivos y con un tercio de los triángulos (`ZOMBIES.MES
 articulado (cuerpo, mochila, visor, piernas que caminan), silueta visible a través de
 muros, salud con regeneración, muerte y reaparición.
 
-**Zombis** (`src/game/zombies.js`). Sin cuerpos de física: andan sobre suelo plano y
+**Zombis** (`src/game/zombies.ts`). Sin cuerpos de física: andan sobre suelo plano y
 resuelven muros deslizando contra las cajas de los edificios que el chunk manager ya
-tiene, indexadas por chunk en una rejilla de 16 m (`src/world/footprint-grid.js`): cada
+tiene, indexadas por chunk en una rejilla de 16 m (`src/world/footprint-grid.ts`): cada
 zombi pregunta varias veces por paso, y recorrer todas las cajas de los 9 chunks vecinos
 era lo más caro de la simulación (~2 ms por paso; ahora ~0,1 ms). Una sola `InstancedMesh` para toda la horda. Población fija alrededor del jugador
 (aparecen en un anillo, desaparecen al alejarse), vagan hasta verte —línea de visión por
 rayo contra los colisionadores— y entonces persiguen. El ruido (disparos, registrar un
 edificio) los atrae.
 
-**Saqueo** (`src/game/looting.js` + `items.js`). Mantener `F` junto a una fachada inicia
+**Saqueo** (`src/game/looting.ts` + `items.ts`). Mantener `F` junto a una fachada inicia
 un registro cuya duración sale de la **superficie y las plantas** del edificio: desde ~6 s
 en un bajo pequeño hasta el tope de 75 s en un bloque grande. Moverse lo cancela. Al
 terminar se tira la tabla de botín según el uso del edificio (residencial, comercial,
@@ -275,18 +278,18 @@ así que sigue vacío aunque el chunk se descargue y vuelva.
 **Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
 gastan munición. El ataque resuelve por cono, sin proyectiles.
 
-**Hambre y sed** (`src/game/needs.js`). Bajan con el tiempo (la sed antes: 12 min frente a
+**Hambre y sed** (`src/game/needs.ts`). Bajan con el tiempo (la sed antes: 12 min frente a
 20) y más rápido corriendo. A cero quitan vida, y la vida solo se regenera con las dos por
 encima del 25 %. `C` come y `B` bebe, con la comida y el agua del saqueo.
 
-**Refugio** (`src/game/shelter.js`). `G` junto a un edificio **ya registrado** lo fortifica
+**Refugio** (`src/game/shelter.ts`). `G` junto a un edificio **ya registrado** lo fortifica
 por 5 de chatarra. Al morir reapareces en el punto desde el que lo fortificaste (fuera del
 edificio, así que es un sitio seguro), no aparecen zombis a menos de 45 m, y a su lado la
 vida se regenera el triple de rápido y el hambre y la sed bajan a la mitad. Se marca en el
 minimapa y, si queda fuera, en el borde, señalando el camino. Fortificar otro edificio
 traslada el refugio.
 
-**Guardado** (`src/game/save.js`). `localStorage`, una ranura por mundo
+**Guardado** (`src/game/save.ts`). `localStorage`, una ranura por mundo
 (`aftermap.save.v1.<nombre>.<fuente>`): los ids de edificio solo valen para el mundo del
 que salieron. Guarda inventario, armas, edificios vaciados, vida, hambre, sed, refugio y
 posición cada 10 s, al ocultar la pestaña y al cerrarla. Si se guarda estando muerto, se
@@ -305,8 +308,16 @@ sigue sin guardar. Cambiar el formato exige subir `SAVE.VERSION`.
 ## 9. Convenciones del repositorio
 
 - **Código y comentarios en inglés**; documentación y mensajes de interfaz **en castellano**.
-- **JavaScript, no TypeScript** (restricción explícita del proyecto). Tipos con JSDoc.
-- Constantes de ajuste en `src/config/game.config.js`, nunca sueltas por el código.
+- **TypeScript en modo estricto**, sin `any` explícitos. `tsc` solo comprueba (`noEmit`):
+  Vite borra los tipos al servir y empaquetar, y Node ejecuta el pipeline con su soporte
+  nativo (`--experimental-strip-types`, Node ≥ 22.6). Por eso:
+  - las importaciones relativas llevan la extensión **`.ts`** (Node la exige);
+  - solo sintaxis borrable (`erasableSyntaxOnly`): **nada de `enum`, `namespace` ni
+    propiedades en el constructor**; usa uniones de literales y objetos `as const`;
+  - los tipos de datos compartidos (chunk, manifiesto, buffers del worker) están en
+    `src/shared/types.ts`; los de OSM y la configuración, en `tools/lib/osm-types.ts`.
+  `npm run typecheck` comprueba todo; `npm run build` lo hace antes de empaquetar.
+- Constantes de ajuste en `src/config/game.config.ts`, nunca sueltas por el código.
 - Mensajes de commit en inglés.
 - Flujo de git del propietario del repositorio: rama local nueva desde `main`, commit ahí,
   `git switch main`, `git pull`, `git merge --no-ff <rama>`, `git push origin main`.
