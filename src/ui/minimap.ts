@@ -1,15 +1,44 @@
 /**
  * Minimap.
  *
- * Draws the building footprints the chunk manager already has in memory, as
- * axis-aligned boxes: no second data source, no extra download. North is up
+ * Draws what the chunk manager already has in memory: the ground of the loaded
+ * chunks, their areas (paved, parks, water), their streets and the building
+ * footprints as boxes. No second data source, no extra download. North is up
  * and fixed, regardless of camera yaw, which is what a map is for.
+ *
+ * Shapes of one kind go into a single path and are filled or stroked once:
+ * a few dozen canvas calls per redraw instead of one per street.
  */
 
+import { MAP_AREA_KINDS, MAP_ROAD_KINDS } from '../shared/map-layer.ts';
+import type { MinimapChunk } from '../shared/map-layer.ts';
 import type { WorldBoundary } from '../shared/types.ts';
 
 const RANGE = 300;
 const REDRAW_INTERVAL = 0.2;
+
+/** Beyond the world, and where chunks have not loaded yet. */
+const VOID_COLOR = '#14171a';
+const GROUND_COLOR = '#262a28';
+const AREA_STYLES: Record<(typeof MAP_AREA_KINDS)[number], string> = {
+  land: GROUND_COLOR,
+  paved: '#2f3132',
+  green: '#2d3a27',
+  water: '#28465a',
+};
+/** Line width in screen pixels, and colour, per road kind. */
+const ROAD_STYLES: Record<(typeof MAP_ROAD_KINDS)[number], { width: number; color: string }> = {
+  footway: { width: 0.7, color: 'rgba(150, 144, 128, 0.45)' },
+  service: { width: 1, color: '#55544f' },
+  residential: { width: 1.6, color: '#77756d' },
+  tertiary: { width: 1.9, color: '#8a867b' },
+  secondary: { width: 2.3, color: '#a89570' },
+  primary: { width: 2.7, color: '#c09a5f' },
+  motorway: { width: 3.2, color: '#d08a4a' },
+};
+const BUILDING_COLOR = 'rgba(206, 198, 176, 0.5)';
+
+const LAND = MAP_AREA_KINDS.indexOf('land');
 
 /**
  * @param [boundary] the world's border
@@ -19,6 +48,17 @@ export const createMinimap = (canvas: HTMLCanvasElement, chunkSize: number, boun
   const context = canvas.getContext('2d');
   if (!context) throw new Error('El navegador no ofrece canvas 2D para el minimapa');
   const size = canvas.width;
+  // Sharp lines on high-density screens: the backing store gets the device
+  // pixels, the layout keeps the size in the markup.
+  const pixelRatio = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  canvas.style.width = `${size}px`;
+  canvas.style.height = `${size}px`;
+  canvas.width = Math.round(size * pixelRatio);
+  canvas.height = Math.round(size * pixelRatio);
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+
   const scale = size / (RANGE * 2);
   let sinceRedraw = REDRAW_INTERVAL;
 
@@ -26,7 +66,7 @@ export const createMinimap = (canvas: HTMLCanvasElement, chunkSize: number, boun
     dt: number,
     player: { x: number; z: number },
     facing: number,
-    chunks: { cx: number; cz: number; footprints?: Float32Array }[],
+    chunks: MinimapChunk[],
     zombies: { x: number; z: number }[] = [],
     shelter: { x: number; z: number } | null = null,
   ): void => {
@@ -37,20 +77,83 @@ export const createMinimap = (canvas: HTMLCanvasElement, chunkSize: number, boun
     const toScreenX = (x: number): number => (x - player.x) * scale + size / 2;
     const toScreenY = (z: number): number => (z - player.z) * scale + size / 2;
 
-    context.fillStyle = '#14171a';
+    context.fillStyle = VOID_COLOR;
     context.fillRect(0, 0, size, size);
 
-    // Chunk grid: shows the streaming radius at a glance.
-    context.strokeStyle = 'rgba(214, 206, 185, 0.10)';
-    context.lineWidth = 1;
-    for (const chunk of chunks) {
-      const x = toScreenX(chunk.cx * chunkSize);
-      const y = toScreenY(chunk.cz * chunkSize);
-      context.strokeRect(x, y, chunkSize * scale, chunkSize * scale);
+    // Only chunks that reach into the map; the rest of the loaded ring is off screen.
+    const visible = chunks.filter((chunk) => {
+      const x = chunk.cx * chunkSize;
+      const z = chunk.cz * chunkSize;
+      return x + chunkSize > player.x - RANGE && x < player.x + RANGE && z + chunkSize > player.z - RANGE && z < player.z + RANGE;
+    });
+
+    // Ground: the whole chunk, except where the border cuts it, which brings
+    // its own land polygons (drawn as areas).
+    context.fillStyle = GROUND_COLOR;
+    for (const chunk of visible) {
+      const areas = chunk.map?.areas;
+      let cut = false;
+      if (areas) for (let i = 2; i < areas.length; i += 3) if (areas[i] === LAND) cut = true;
+      if (cut) continue;
+      // Half a pixel of overlap: no seams between neighbouring chunks.
+      const x = toScreenX(chunk.cx * chunkSize) - 0.5;
+      const y = toScreenY(chunk.cz * chunkSize) - 0.5;
+      context.fillRect(x, y, chunkSize * scale + 1, chunkSize * scale + 1);
     }
 
-    context.fillStyle = 'rgba(214, 206, 185, 0.55)';
-    for (const chunk of chunks) {
+    MAP_AREA_KINDS.forEach((kind, kindIndex) => {
+      context.beginPath();
+      let any = false;
+      for (const chunk of visible) {
+        const map = chunk.map;
+        if (!map) continue;
+        const { areas, areaPoints } = map;
+        for (let i = 0; i < areas.length; i += 3) {
+          if (areas[i + 2] !== kindIndex) continue;
+          const first = areas[i];
+          const count = areas[i + 1];
+          context.moveTo(toScreenX(areaPoints[first * 2]), toScreenY(areaPoints[first * 2 + 1]));
+          for (let k = 1; k < count; k += 1) {
+            const p = (first + k) * 2;
+            context.lineTo(toScreenX(areaPoints[p]), toScreenY(areaPoints[p + 1]));
+          }
+          context.closePath();
+          any = true;
+        }
+      }
+      if (!any) return;
+      context.fillStyle = AREA_STYLES[kind];
+      context.fill();
+    });
+
+    MAP_ROAD_KINDS.forEach((kind, kindIndex) => {
+      context.beginPath();
+      let any = false;
+      for (const chunk of visible) {
+        const map = chunk.map;
+        if (!map) continue;
+        const { roads, roadPoints } = map;
+        for (let i = 0; i < roads.length; i += 3) {
+          if (roads[i + 2] !== kindIndex) continue;
+          const first = roads[i];
+          const count = roads[i + 1];
+          context.moveTo(toScreenX(roadPoints[first * 2]), toScreenY(roadPoints[first * 2 + 1]));
+          for (let k = 1; k < count; k += 1) {
+            const p = (first + k) * 2;
+            context.lineTo(toScreenX(roadPoints[p]), toScreenY(roadPoints[p + 1]));
+          }
+          any = true;
+        }
+      }
+      if (!any) return;
+      const style = ROAD_STYLES[kind];
+      context.lineWidth = style.width;
+      context.strokeStyle = style.color;
+      context.stroke();
+    });
+
+    context.fillStyle = BUILDING_COLOR;
+    for (const chunk of visible) {
       const boxes = chunk.footprints;
       if (!boxes) continue;
       for (let i = 0; i < boxes.length; i += 4) {
