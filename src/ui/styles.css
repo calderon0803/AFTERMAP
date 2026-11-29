@@ -435,57 +435,43 @@ kbd {
 }
 
 .slot {
+  position: relative;
   display: grid;
-  grid-template-columns: auto auto 1fr;
-  grid-template-rows: auto auto;
-  column-gap: 7px;
-  align-items: center;
-  min-width: 118px;
-  padding: 5px 9px;
-  border-radius: 6px;
+  place-items: center;
+  width: 58px;
+  height: 52px;
+  border-radius: 8px;
   background: var(--ui-bg);
   border: 1px solid var(--ui-border);
   backdrop-filter: blur(6px);
 }
 
-.slot kbd,
-.slot__icon {
-  grid-row: 1 / 3;
+.slot kbd {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  min-width: 1.4em;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .slot__icon {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   color: var(--ui-muted);
 }
 
-.slot--active .slot__icon {
-  color: var(--ui-text);
-}
-
-.slot__detail {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.slot__detail .icon {
-  width: 12px;
-  height: 12px;
-}
-
-.slot__name {
-  font-weight: 600;
-  color: var(--ui-muted);
-}
-
-.slot__detail {
+.slot__ammo {
+  position: absolute;
+  right: 5px;
+  bottom: 2px;
   font-size: 11px;
-  color: var(--ui-muted);
-  white-space: nowrap;
+  color: var(--ui-text);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
-.slot__detail--empty {
+.slot__ammo--empty {
   color: var(--ui-danger);
 }
 
@@ -494,7 +480,7 @@ kbd {
   box-shadow: 0 0 0 1px var(--ui-accent) inset;
 }
 
-.slot--active .slot__name {
+.slot--active .slot__icon {
   color: var(--ui-text);
 }
 

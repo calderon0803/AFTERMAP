@@ -470,20 +470,16 @@ export const createHud = () => {
             const weapon = WEAPONS[id];
             const slot = document.createElement('div');
             slot.className = `slot${id === data.weaponId ? ' slot--active' : ''}`;
-            slot.title = weapon.name;
-            const name = document.createElement('span');
-            name.className = 'slot__name';
-            name.textContent = weapon.name;
-            const detail = document.createElement('span');
-            detail.className = `slot__detail${weapon.ammo && data.ammo < (weapon.perShot ?? 1) ? ' slot__detail--empty' : ''}`;
+            // Icon only: the name is in the tooltip, the key in the corner,
+            // and firearms show the rounds left.
+            slot.title = weapon.ammo ? `${weapon.name} · ${data.ammo} balas` : weapon.name;
+            slot.append(keycap(String(index + 1)), icon(id, 'icon slot__icon'));
             if (weapon.ammo) {
-              const count = document.createElement('span');
-              count.textContent = String(data.ammo);
-              detail.append(icon('ammo'), count);
-            } else {
-              detail.textContent = 'cuerpo a cuerpo';
+              const ammo = document.createElement('b');
+              ammo.className = `slot__ammo${data.ammo < (weapon.perShot ?? 1) ? ' slot__ammo--empty' : ''}`;
+              ammo.textContent = String(data.ammo);
+              slot.append(ammo);
             }
-            slot.append(keycap(String(index + 1)), icon(id, 'icon slot__icon'), name, detail);
             return slot;
           }),
         );

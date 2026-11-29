@@ -39,7 +39,7 @@ inspeccionar un edificio, `F3` datos técnicos (fps, chunks, GPU, posición), `F
 abajo a la izquierda salud, hambre y sed, cada una con la tecla que la arregla y cuántas
 unidades quedan (la tecla parpadea si el valor está bajo y tienes con qué); abajo en el
 centro el aviso de lo que puedes hacer aquí (con la tecla dibujada) y la barra de armas
-con su número; abajo a la derecha el refugio y el botón de la mochila; arriba a la derecha el minimapa
+(solo icono, tecla en la esquina y balas en las de fuego; el nombre va en el *tooltip*); abajo a la derecha el refugio y el botón de la mochila; arriba a la derecha el minimapa
 con su leyenda y la atribución. Lo técnico no se ve hasta `F3`.
 **Iconos**: de [game-icons.net](https://game-icons.net) (CC BY 3.0, hay que citarlos: van
 en la hoja `F1` y en el README). El paquete `@iconify-json/game-icons` trae más de 4.000;
