@@ -405,11 +405,12 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
 
   const render = (alpha: number, dt: number): void => {
     player.render(alpha, dt);
-    horde.render();
 
     const visual = player.position();
     camera.setTarget(visual);
     camera.update(dt);
+    // After the camera: health bars size themselves to this frame's zoom.
+    horde.render(camera.getViewSize() / Math.max(1, window.innerHeight));
     chunkManager.setDetail(camera.getViewSize());
     followSun(visual);
 

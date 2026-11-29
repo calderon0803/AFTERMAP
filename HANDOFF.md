@@ -291,6 +291,12 @@ era lo más caro de la simulación (~2 ms por paso; ahora ~0,1 ms). Una sola `In
 (aparecen en un anillo, desaparecen al alejarse), vagan hasta verte —línea de visión por
 rayo contra los colisionadores— y entonces persiguen. El ruido (disparos, registrar un
 edificio) los atrae.
+Cada zombi lleva su **barra de vida** encima (`src/game/health-bars.ts`, `HEALTH_BARS` en
+la configuración): un solo quad instanciado para todas, con el ancla y la fracción de vida
+como atributos por instancia; el *shader* lo orienta a la cámara y pinta marco, fondo y
+relleno (verde → amarillo → rojo), así que cambiar la vida no reconstruye nada. Es un draw
+call más. Al alejar la cámara no bajan de 28×5 px, para que se lean aunque el zombi sea
+diminuto.
 
 **Saqueo** (`src/game/looting.ts` + `items.ts`). Mantener `F` junto a una fachada inicia
 un registro cuya duración sale de la **superficie y las plantas** del edificio: desde ~6 s
