@@ -15,6 +15,7 @@
  */
 
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
+import { stackOf } from '../game/inventory.ts';
 import { displayNameOf, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import { hydrateIcons, icon } from './icons.ts';
@@ -51,6 +52,8 @@ export type HudData = {
   weapons: string[];
   ammo: number;
   items: { id: string; count: number }[];
+  /** Backpack slots in use and in total. */
+  backpack: { used: number; slots: number };
   inventoryVersion: number;
   /** What the player can do right here; `key` is drawn as a keycap, `icon` beside it. */
   prompt: { key: string | null; icon: string; text: string; blocked: boolean } | null;
@@ -62,8 +65,8 @@ const LOG_SECONDS = 5;
 /** The performance readout changes every frame; refreshing it faster is unreadable anyway. */
 const STATS_INTERVAL = 0.25;
 
-/** Items used with a key, shown beside the need they fix rather than in the backpack. */
-const QUICK_ITEMS = new Set(['bandage', 'food', 'water']);
+/** Seconds a first right click on a backpack slot waits for the second that drops it. */
+const DROP_CONFIRM_SECONDS = 2;
 /** Below this a need (or health) is low enough to point at the key that fixes it. */
 const URGENT_RATIO = 0.35;
 
@@ -137,6 +140,7 @@ export const createHud = () => {
     shelter: byId('vital-shelter'),
     weaponSlots: byId('weapon-slots'),
     inventory: byId('inventory-list'),
+    packCount: byId('pack-count'),
     prompt: byId('prompt'),
     lootPanel: byId('loot-panel'),
     lootLabel: byId('loot-label'),
@@ -166,6 +170,36 @@ export const createHud = () => {
     nodes.help.hidden = true;
   });
 
+  // Backpack slots: click uses, right click twice (within a couple of
+  // seconds) drops the whole item, so one slip of the finger loses nothing.
+  let onItemAction: (action: 'use' | 'drop', id: string) => void = () => {};
+  let dropArmed: { id: string; until: number } | null = null;
+  const slotOf = (event: Event): HTMLElement | null =>
+    (event.target as Element | null)?.closest<HTMLElement>('.item[data-id]') ?? null;
+  nodes.inventory.addEventListener('click', (event) => {
+    const slot = slotOf(event);
+    if (slot?.dataset.id) onItemAction('use', slot.dataset.id);
+  });
+  nodes.inventory.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const slot = slotOf(event);
+    const id = slot?.dataset.id;
+    if (!slot || !id) return;
+    const now = performance.now() / 1000;
+    if (dropArmed && dropArmed.id === id && now < dropArmed.until) {
+      dropArmed = null;
+      onItemAction('drop', id);
+      return;
+    }
+    dropArmed = { id, until: now + DROP_CONFIRM_SECONDS };
+    for (const other of nodes.inventory.querySelectorAll('.item--armed')) other.classList.remove('item--armed');
+    for (const same of nodes.inventory.querySelectorAll<HTMLElement>(`.item[data-id="${id}"]`)) same.classList.add('item--armed');
+    window.setTimeout(() => {
+      if (dropArmed?.id === id && performance.now() / 1000 >= dropArmed.until) dropArmed = null;
+      for (const same of nodes.inventory.querySelectorAll(`.item[data-id="${id}"]`)) same.classList.remove('item--armed');
+    }, DROP_CONFIRM_SECONDS * 1000);
+  });
+
   let log: { text: string, tone: string, until: number }[] = [];
   let logDirty = false;
   let inventoryVersion = -1;
@@ -189,6 +223,11 @@ export const createHud = () => {
   };
 
   return {
+    /** Who handles clicks on the backpack: use an item, or drop all of it. */
+    onItemAction: (handler: (action: 'use' | 'drop', id: string) => void): void => {
+      onItemAction = handler;
+    },
+
     setWorld: (manifest: WorldManifest): void => {
       nodes.worldName.textContent = `${manifest.name} · ${manifest.stats.buildings.toLocaleString('es-ES')} edificios`;
       nodes.attribution.textContent = manifest.attribution ?? '';
@@ -331,28 +370,33 @@ export const createHud = () => {
 
       if (data.inventoryVersion !== inventoryVersion) {
         inventoryVersion = data.inventoryVersion;
-        const rest = data.items.filter((entry) => !QUICK_ITEMS.has(entry.id));
-        if (rest.length === 0) {
-          const empty = document.createElement('span');
-          empty.className = 'muted';
-          empty.textContent = 'Nada más. Registra edificios para encontrar cosas.';
-          nodes.inventory.replaceChildren(empty);
-        } else {
-          // One tile per item: icon and count up front, name underneath.
-          nodes.inventory.replaceChildren(
-            ...rest.map((entry) => {
-              const tile = document.createElement('div');
-              tile.className = 'item';
-              tile.title = displayNameOf(entry.id);
-              const count = document.createElement('b');
-              count.textContent = `×${entry.count}`;
-              const name = document.createElement('span');
-              name.textContent = displayNameOf(entry.id);
-              tile.append(icon(entry.id, 'icon item__icon'), count, name);
-              return tile;
-            }),
-          );
+        const { used, slots } = data.backpack;
+        setText(nodes.packCount, `${used}/${slots}`);
+        write(nodes.packCount, 'className', `pack__count${used >= slots ? ' pack__count--full' : ''}`);
+
+        // One tile per slot: an item fills as many slots as it has stacks,
+        // and the free ones stay visible so the limit can be seen.
+        const tiles: HTMLElement[] = [];
+        for (const entry of data.items) {
+          const stack = stackOf(entry.id);
+          for (let left = entry.count; left > 0; left -= stack) {
+            const amount = Math.min(stack, left);
+            const tile = document.createElement('div');
+            tile.className = `item${amount === stack ? ' item--full' : ''}`;
+            tile.dataset.id = entry.id;
+            tile.title = `${displayNameOf(entry.id)} · ${amount} de ${stack} por hueco`;
+            const count = document.createElement('b');
+            count.textContent = String(amount);
+            tile.append(icon(entry.id, 'icon item__icon'), count);
+            tiles.push(tile);
+          }
         }
+        for (let free = tiles.length; free < slots; free += 1) {
+          const tile = document.createElement('div');
+          tile.className = 'item item--free';
+          tiles.push(tile);
+        }
+        nodes.inventory.replaceChildren(...tiles);
       }
 
       if (data.prompt) {

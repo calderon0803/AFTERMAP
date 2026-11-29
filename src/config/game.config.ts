@@ -183,6 +183,18 @@ export const HEALTH_BARS = {
   LOW_COLOR: 0xd9412e,
 };
 
+/** What the player can carry. Weapons are carried apart and take no slot. */
+export const BACKPACK = {
+  /** Slots; each holds one stack of a single item. */
+  SLOTS: 8,
+  /** Most of an item one slot holds. */
+  STACK: { food: 4, water: 4, bandage: 4, scrap: 10, fuel: 2, ammo: 24 } as Record<string, number>,
+  /** For items missing above. */
+  DEFAULT_STACK: 5,
+  /** Seconds to pick up what did not fit when a building was searched. */
+  PICKUP_SECONDS: 2,
+};
+
 /** Looting. */
 export const LOOT = {
   /** How close to a facade the player has to be. */

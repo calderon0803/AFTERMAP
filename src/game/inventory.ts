@@ -3,10 +3,18 @@
  *
  * Plain state with no rendering: the HUD reads it, the game mutates it, and a
  * server could own it unchanged.
+ *
+ * The backpack has BACKPACK.SLOTS slots, and each holds up to a stack of one
+ * item (4 cans, 24 rounds...), so carrying more of one thing means carrying
+ * less of another. Weapons are slung apart and take no slot.
  */
 
+import { BACKPACK } from '../config/game.config.ts';
 import type { Weapon } from './items.ts';
 import { WEAPONS, WEAPON_ORDER } from './items.ts';
+
+/** Most of an item one slot holds. */
+export const stackOf = (id: string): number => BACKPACK.STACK[id] ?? BACKPACK.DEFAULT_STACK;
 
 export const createInventory = () => {
   /** Consumables and materials */
@@ -18,17 +26,57 @@ export const createInventory = () => {
 
   const ownedWeapons = () => WEAPON_ORDER.filter((id) => weapons.has(id));
 
+  const slotsUsed = (): number => {
+    let used = 0;
+    for (const [id, count] of items) used += Math.ceil(count / stackOf(id));
+    return used;
+  };
+
+  /** How many more of an item fit: the rest of its last stack plus whole free slots. */
+  const roomFor = (id: string): number => {
+    if (WEAPONS[id]) return weapons.has(id) ? 0 : 1;
+    const stack = stackOf(id);
+    const held = items.get(id) ?? 0;
+    const partial = held % stack === 0 ? 0 : stack - (held % stack);
+    return partial + Math.max(0, BACKPACK.SLOTS - slotsUsed()) * stack;
+  };
+
   return {
-    add: (id: string, count: number) => {
-      version += 1;
+    /**
+     * Puts as much as fits in the backpack.
+     * @returns how many were taken; the rest did not fit
+     */
+    add: (id: string, count: number): number => {
       if (WEAPONS[id]) {
-        const isNew = !weapons.has(id);
+        if (weapons.has(id)) return 0;
+        version += 1;
         weapons.add(id);
         // Picking up something better than a crowbar should be felt immediately.
-        if (isNew && WEAPONS[id].damage > WEAPONS[equipped].damage) equipped = id;
-        return;
+        if (WEAPONS[id].damage > WEAPONS[equipped].damage) equipped = id;
+        return 1;
       }
-      items.set(id, (items.get(id) ?? 0) + count);
+      const taken = Math.min(count, roomFor(id));
+      if (taken <= 0) return 0;
+      version += 1;
+      items.set(id, (items.get(id) ?? 0) + taken);
+      return taken;
+    },
+
+    roomFor,
+
+    /** Slots in use and in total. */
+    capacity: (): { used: number; slots: number } => ({ used: slotsUsed(), slots: BACKPACK.SLOTS }),
+
+    /**
+     * Throws away everything of one item.
+     * @returns how many were dropped
+     */
+    drop: (id: string): number => {
+      const held = items.get(id) ?? 0;
+      if (held === 0) return 0;
+      items.delete(id);
+      version += 1;
+      return held;
     },
 
     /**

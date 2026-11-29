@@ -329,6 +329,15 @@ terminar se tira la tabla de botín según el uso del edificio (residencial, com
 industrial, dotacional) y el edificio queda marcado como vacío por su id cartográfico,
 así que sigue vacío aunque el chunk se descargue y vuelva.
 
+**Mochila** (`src/game/inventory.ts`, `BACKPACK` en la configuración). **8 huecos**, y en
+cada uno cabe un montón de un solo objeto: 4 latas, 4 botellas, 4 vendas, 10 chatarras,
+2 bidones o 24 balas. Llevar más de algo es llevar menos de otra cosa. Las armas van
+colgadas aparte y no ocupan hueco. `add()` mete lo que cabe y devuelve cuánto entró. Lo
+que no cabe al registrar **se queda en el edificio** (`leftovers` en `looting.ts`, se
+guarda en la partida): al volver con sitio, `F` lo recoge en 2 s. Lo que suelta un
+infectado y no cabe se pierde. En el HUD cada hueco es una casilla (las libres, con borde
+discontinuo); clic usa el objeto y dos clics derechos seguidos tiran todo ese objeto.
+
 **Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
 gastan munición. El ataque resuelve por cono, sin proyectiles.
 

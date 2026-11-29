@@ -160,6 +160,37 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   document.addEventListener('visibilitychange', onHidden);
   window.addEventListener('pagehide', saveNow);
 
+  /** Bandages, food and water: from their keys or a click on the backpack. */
+  const useItem = (id: string): void => {
+    if (player.isDead()) return;
+    if (id === 'bandage') {
+      if (player.health() >= 100) return say('No necesitas vendas todavía');
+      if (!inventory.consume('bandage', 1)) return say('No te quedan vendas', 'bad');
+      player.heal(BANDAGE_HEAL);
+      say(`Te vendas las heridas (+${BANDAGE_HEAL})`, 'good');
+    } else if (id === 'food') {
+      if (needs.hunger() >= NEEDS.MAX - 1) return say('No tienes hambre');
+      if (!inventory.consume('food', 1)) return say('No te queda comida', 'bad');
+      say(`Comes algo (+${Math.round(needs.eat())} saciedad)`, 'good');
+    } else if (id === 'water') {
+      if (needs.thirst() >= NEEDS.MAX - 1) return say('No tienes sed');
+      if (!inventory.consume('water', 1)) return say('No te queda agua', 'bad');
+      say(`Bebes (+${Math.round(needs.drink())} hidratación)`, 'good');
+    } else if (id === 'scrap') {
+      say(`La chatarra sirve para fortificar un refugio (G, ${SHELTER.SCRAP_COST} piezas)`);
+    } else if (id === 'ammo') {
+      say('La munición la gastan las armas de fuego al disparar');
+    } else {
+      say(`${displayNameOf(id)}: todavía no tiene uso`);
+    }
+  };
+
+  hud.onItemAction((action, id) => {
+    if (action === 'use') return useItem(id);
+    const dropped = inventory.drop(id);
+    if (dropped > 0) say(`Tiras ${displayNameOf(id)} ×${dropped}`, 'bad');
+  });
+
   const input = createInput(canvas, {
     onRotate: (steps) => camera.rotate(steps),
     onZoom: (direction) => camera.zoom(direction),
@@ -171,24 +202,9 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     onToggleHelp: (open) => hud.toggleHelp(open),
     onSelectWeapon: (slot) => inventory.selectSlot(slot),
     onCycleWeapon: (step) => inventory.cycleWeapon(step),
-    onUseBandage: () => {
-      if (player.health() >= 100) return say('No necesitas vendas todavía');
-      if (!inventory.consume('bandage', 1)) return say('No te quedan vendas', 'bad');
-      player.heal(BANDAGE_HEAL);
-      say(`Te vendas las heridas (+${BANDAGE_HEAL})`, 'good');
-    },
-    onEat: () => {
-      if (player.isDead()) return;
-      if (needs.hunger() >= NEEDS.MAX - 1) return say('No tienes hambre');
-      if (!inventory.consume('food', 1)) return say('No te queda comida', 'bad');
-      say(`Comes algo (+${Math.round(needs.eat())} saciedad)`, 'good');
-    },
-    onDrink: () => {
-      if (player.isDead()) return;
-      if (needs.thirst() >= NEEDS.MAX - 1) return say('No tienes sed');
-      if (!inventory.consume('water', 1)) return say('No te queda agua', 'bad');
-      say(`Bebes (+${Math.round(needs.drink())} hidratación)`, 'good');
-    },
+    onUseBandage: () => useItem('bandage'),
+    onEat: () => useItem('food'),
+    onDrink: () => useItem('water'),
     onClaimShelter: () => {
       if (player.isDead()) return;
       const position = player.simulationPosition();
@@ -281,8 +297,9 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     horde.makeNoise(position.x, position.z, weapon.noise);
 
     for (const drop of result.drops) {
-      inventory.add(drop.id, drop.count);
-      say(`Recoges ${displayNameOf(drop.id)} ×${drop.count}`, 'good');
+      const taken = inventory.add(drop.id, drop.count);
+      if (taken > 0) say(`Recoges ${displayNameOf(drop.id)} ×${taken}`, 'good');
+      if (taken < drop.count) say(`Mochila llena: dejas ${displayNameOf(drop.id)} ×${drop.count - taken}`, 'bad');
     }
     if (result.killed > 0) {
       say(result.killed === 1 ? 'Infectado abatido' : `${result.killed} infectados abatidos`, 'good');
@@ -295,19 +312,32 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   const updateLooting = (wants: boolean, position: THREE.Vector3, step: number) => {
     if (wants && !looting.isBusy() && !player.isDead()) {
       const started = looting.start(position.x, position.z);
-      if (started.started) {
+      if (started.started && started.pickup) {
+        say(`Recoges lo que dejaste en ${started.label}`);
+      } else if (started.started) {
         say(`Registrando ${started.label} (${(started.seconds ?? 0).toFixed(0)} s)`);
         // Rummaging is not quiet.
         horde.makeNoise(position.x, position.z, ZOMBIES.NOISE_RANGE * 0.45);
+      } else if (started.reason && looting.leftoversOf(looting.candidateAt(position.x, position.z)?.meta.id ?? '').length > 0) {
+        // Holding F with a full backpack: say why nothing happens (once per press).
+        if (!fullWarned) say(`No puedes recoger nada: ${started.reason}`, 'bad');
+        fullWarned = true;
       }
-    } else if (!wants && looting.isBusy()) {
+    } else if (!wants) {
+      fullWarned = false;
+    }
+    if (!wants && looting.isBusy()) {
       looting.cancel();
     }
 
     const progress = looting.update(step, position, player.speed());
     if (progress.state === 'done') {
-      say(`${progress.label}: ${looting.describe(progress.found ?? [])}`, 'good');
-      horde.makeNoise(position.x, position.z, ZOMBIES.NOISE_RANGE * 0.6);
+      const found = progress.found ?? [];
+      const left = progress.left ?? [];
+      // "Nothing worth taking" only when there really was nothing.
+      if (found.length > 0 || (left.length === 0 && !progress.pickup)) say(`${progress.label}: ${looting.describe(found)}`, 'good');
+      if (left.length > 0) say(`No te cabe: ${looting.describe(left)}. Se queda ahí`, 'bad');
+      if (!progress.pickup) horde.makeNoise(position.x, position.z, ZOMBIES.NOISE_RANGE * 0.6);
     } else if (progress.state === 'cancelled') {
       say('Registro interrumpido', 'bad');
     } else if (progress.state === 'searching' && Math.random() < step * 0.25) {
@@ -318,6 +348,8 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   };
 
   let lootState: ReturnType<Looting['update']> = { state: 'idle' };
+  /** A full-backpack warning was already given for the current press of F. */
+  let fullWarned = false;
 
   /** Last position inside the world's border. */
   const lastInside = { x: startPoint.x, z: startPoint.z };
@@ -453,7 +485,14 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       if (candidate) {
         const emptied = looting.isEmptied(candidate.meta.id);
         const scrap = inventory.countOf('scrap');
-        prompt = shelter.isShelter(candidate.meta.id)
+        const left = emptied ? looting.leftoversOf(candidate.meta.id) : [];
+        const fits = left.some((entry) => inventory.roomFor(entry.id) > 0);
+        const leftCount = left.reduce((sum, entry) => sum + entry.count, 0);
+        prompt = left.length > 0
+          ? fits
+            ? { key: 'F', icon: 'backpack', text: `Recoger lo que no te cupo (${leftCount})`, blocked: false }
+            : { key: null, icon: 'backpack', text: `Aquí dejaste ${leftCount} cosas: haz sitio en la mochila`, blocked: true }
+          : shelter.isShelter(candidate.meta.id)
           ? { key: null, icon: 'shelter', text: 'Tu refugio: aquí te recuperas antes', blocked: false }
           : emptied
             ? scrap >= SHELTER.SCRAP_COST
@@ -511,6 +550,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       weapons: inventory.weapons(),
       ammo: inventory.countOf('ammo'),
       items: inventory.list(),
+      backpack: inventory.capacity(),
       inventoryVersion: inventory.version(),
       prompt,
       loot:

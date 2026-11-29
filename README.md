@@ -69,6 +69,10 @@ Apareces en una calle de Torrelavega con las manos vacías.
 - **Un refugio**: un edificio que ya hayas registrado se puede fortificar con chatarra
   (`G`). Allí te recuperas antes, los infectados no aparecen cerca y es donde vuelves si
   caes.
+- **La mochila tiene 8 huecos**, y en cada uno cabe un montón de un objeto (4 latas,
+  24 balas, 10 chatarras...). Lo que no te cabe al registrar se queda en el edificio y
+  puedes volver a por ello. Clic en una casilla para usarla, dos clics derechos para
+  tirarla. Las armas no ocupan sitio.
 - Si caes, reapareces en tu refugio (o lejos de la horda si no tienes) conservando la mochila.
 - **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.
 
