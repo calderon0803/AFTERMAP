@@ -16,6 +16,12 @@ import type { PhysicsWorld } from '../physics/physics-world.ts';
 import type { ChunkManager } from '../world/chunk-manager.ts';
 import type { Weapon } from './items.ts';
 
+/**
+ * The shelter's palisade, while it stands: a circle zombies cannot enter.
+ * With the player inside, they beat on it instead of on the player.
+ */
+export type Barrier = { x: number; z: number; radius: number; onHit: () => void };
+
 /** One slot of the horde's pool; dead ones wait to be reused. */
 type Zombie = {
   alive: boolean;
@@ -133,9 +139,18 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
   /**
    * Moves a zombie, sliding along walls instead of walking into them.
    */
+  /** The palisade this tick, if it stands. */
+  let wall: Barrier | null = null;
+
   const moveWithSlide = (zombie: Zombie, dx: number, dz: number): void => {
+    // Only a zombie outside the palisade is kept out; one already in (it was
+    // broken when it got there) can still walk out.
+    const fence = wall;
+    const fenced = fence !== null && Math.hypot(zombie.x - fence.x, zombie.z - fence.z) >= fence.radius + ZOMBIES.RADIUS;
     const blocked = (x: number, z: number): boolean =>
-      chunkManager.isInsideBuilding(x, z, ZOMBIES.RADIUS + 0.1) || !chunkManager.isInWorld(x, z);
+      chunkManager.isInsideBuilding(x, z, ZOMBIES.RADIUS + 0.1)
+      || !chunkManager.isInWorld(x, z)
+      || (fenced && fence !== null && Math.hypot(x - fence.x, z - fence.z) < fence.radius + ZOMBIES.RADIUS);
 
     if (!blocked(zombie.x + dx, zombie.z + dz)) {
       zombie.x += dx;
@@ -189,8 +204,9 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
      * One simulation tick.
      * @param step seconds
      */
-    fixedUpdate: (step: number, playerPosition: THREE.Vector3, onPlayerHit: (damage: number) => void) => {
+    fixedUpdate: (step: number, playerPosition: THREE.Vector3, onPlayerHit: (damage: number) => void, barrier: Barrier | null = null) => {
       clock += step;
+      wall = barrier;
 
       if (alive < ZOMBIES.MAX_ALIVE) {
         spawnCredit += ZOMBIES.SPAWNS_PER_SECOND * step;
@@ -199,6 +215,9 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
           if (!trySpawn(playerPosition)) break;
         }
       }
+
+      const playerSheltered = barrier !== null
+        && Math.hypot(playerPosition.x - barrier.x, playerPosition.z - barrier.z) < barrier.radius;
 
       for (const zombie of pool) {
         if (!zombie.alive) continue;
@@ -241,10 +260,28 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
           dirZ = zombie.wanderZ;
         }
 
-        if (distance > ZOMBIES.ATTACK_RANGE) {
+        // The player is behind the palisade: whoever reaches it beats on it.
+        if (playerSheltered && barrier && chasing) {
+          const bx = barrier.x - zombie.x;
+          const bz = barrier.z - zombie.z;
+          const toCentre = Math.hypot(bx, bz) || 1e-5;
+          if (toCentre <= barrier.radius + ZOMBIES.ATTACK_RANGE * 0.6) {
+            zombie.facing = Math.atan2(bx / toCentre, bz / toCentre);
+            if (clock >= zombie.nextAttack) {
+              zombie.nextAttack = clock + ZOMBIES.ATTACK_INTERVAL;
+              barrier.onHit();
+            }
+            continue;
+          }
+        }
+
+        if (distance > ZOMBIES.ATTACK_RANGE && !(playerSheltered && distance <= ZOMBIES.ATTACK_RANGE * 2)) {
           moveWithSlide(zombie, dirX * speed * step, dirZ * speed * step);
           zombie.facing = Math.atan2(dirX, dirZ);
           zombie.bob += step * speed * 3.4;
+        } else if (playerSheltered) {
+          // Close, but on the other side of the palisade.
+          zombie.facing = Math.atan2(dx / distance, dz / distance);
         } else {
           zombie.facing = Math.atan2(dx / distance, dz / distance);
           if (clock >= zombie.nextAttack) {

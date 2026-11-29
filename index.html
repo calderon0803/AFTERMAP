@@ -114,6 +114,17 @@
         </section>
       </div>
 
+      <div class="overlay overlay--pack" id="shelter-overlay" hidden>
+        <section class="panel pack shelter-window" role="dialog" aria-labelledby="shelter-title">
+          <header class="pack__header">
+            <h2 id="shelter-title"><i data-icon="shelter"></i>Refugio <small id="shelter-name" class="pack__count"></small></h2>
+            <button type="button" class="pack__close" id="shelter-close" aria-label="Cerrar">×</button>
+          </header>
+          <div id="shelter-body" class="shelter-window__body"></div>
+          <p class="pack__foot">Juego en pausa · <kbd>G</kbd> o <kbd>Esc</kbd> cerrar</p>
+        </section>
+      </div>
+
       <div class="overlay" id="help-overlay" hidden>
         <section class="panel help" role="dialog" aria-labelledby="help-title">
           <h2 id="help-title">Controles <small class="help__paused">· juego en pausa</small></h2>
@@ -140,7 +151,7 @@
               <p><kbd>F</kbd> mantener junto a una fachada · registrar</p>
               <p><kbd>H</kbd> vendarte · <kbd>C</kbd> comer · <kbd>B</kbd> beber</p>
               <p><kbd>I</kbd> o <kbd>Tab</kbd> mochila (pausa): las armas también ocupan sitio</p>
-              <p><kbd>G</kbd> fortificar un edificio vacío como refugio</p>
+              <p><kbd>G</kbd> fortificar un edificio vacío como refugio; en él, <kbd>G</kbd> abre el refugio para mejorarlo y reparar la empalizada</p>
             </div>
             <div>
               <h3><i data-icon="camera"></i>Cámara</h3>

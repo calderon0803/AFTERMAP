@@ -38,6 +38,7 @@ import { createNeeds } from './needs.ts';
 import { createPlayer } from './player.ts';
 import { createSaveSlot } from './save.ts';
 import { createShelter } from './shelter.ts';
+import { createShelterVisual } from './shelter-visual.ts';
 import { createStash } from './stash.ts';
 import { createZombieHorde } from './zombies.ts';
 import { displayNameOf, lootDurationOf, WEAPONS } from './items.ts';
@@ -99,8 +100,10 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   /** Keeps the horde away from the shelter, whenever the shelter changes. */
   const syncSafeZone = () => {
     const home = shelter.current();
-    horde.setSafeZone(home ? { x: home.door.x, z: home.door.z, radius: SHELTER.SAFE_RADIUS } : null);
+    const stats = shelter.stats();
+    horde.setSafeZone(home && stats && stats.safeRadius > 0 ? { x: home.door.x, z: home.door.z, radius: stats.safeRadius } : null);
   };
+  const shelterVisual = createShelterVisual({ scene, chunkManager });
 
   if (saved) {
     inventory.restore(saved.inventory);
@@ -213,6 +216,13 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       if (needs.thirst() >= NEEDS.MAX - 1) return say('No tienes sed');
       if (!inventory.consume('water', 1)) return say('No te queda agua', 'bad');
       say(`Bebes (+${Math.round(needs.drink())} hidratación)`, 'good');
+    } else if (id === 'fuel') {
+      const position = player.simulationPosition();
+      if (!shelter.isHome(position.x, position.z) || !shelter.stats()?.generator) {
+        return say('El combustible es para el generador del refugio (nivel 3)');
+      }
+      const result = shelter.refuel();
+      say(result.message, result.ok ? 'good' : 'bad');
     } else if (id === 'scrap') {
       say(`La chatarra sirve para fortificar un refugio (G, ${SHELTER.SCRAP_COST} piezas)`);
     } else if (id === 'ammo') {
@@ -223,6 +233,17 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       say(`${displayNameOf(id)}: todavía no tiene uso`);
     }
   };
+
+  hud.onShelterAction((action) => {
+    const position = player.simulationPosition();
+    if (!shelter.isHome(position.x, position.z)) return say('Tienes que estar en tu refugio', 'bad');
+    const result = action === 'upgrade' ? shelter.upgrade() : action === 'repair' ? shelter.repair() : shelter.refuel();
+    say(result.message, result.ok ? 'good' : 'bad');
+    if (result.ok) {
+      syncSafeZone();
+      saveNow();
+    }
+  });
 
   hud.onItemAction((action, id) => {
     const name = displayNameOf(id);
@@ -270,6 +291,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     onToggleHelp: (open) => hud.toggleHelp(open),
     onToggleBackpack: () => hud.toggleBackpack(),
     onEscape: () => {
+      hud.toggleShelter(false);
       hud.toggleHelp(false);
       hud.toggleBackpack(false);
     },
@@ -284,6 +306,15 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     onClaimShelter: () => {
       if (player.isDead()) return;
       const position = player.simulationPosition();
+      // At home, G opens the shelter window (level, barricade, generator),
+      // unless the player faces another emptied building to move into.
+      if (shelter.isHome(position.x, position.z)) {
+        const facing = looting.candidateAt(position.x, position.z);
+        if (!facing || shelter.isShelter(facing.meta.id) || !looting.isEmptied(facing.meta.id)) {
+          hud.toggleShelter();
+          return;
+        }
+      }
       const candidate = looting.candidateAt(position.x, position.z);
       const label = candidate ? (candidate.meta.name ?? `${candidate.meta.kind} · ${Math.round(candidate.meta.area)} m²`) : '';
       const result = shelter.claim(candidate, position, label);
@@ -438,7 +469,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     // The controls sheet pauses the world: nobody reads it with a zombie on them.
     // Sampling still drains the keys pressed meanwhile.
     // So does the backpack, as in Resident Evil.
-    if (hud.isHelpOpen() || hud.isBackpackOpen()) {
+    if (hud.isHelpOpen() || hud.isBackpackOpen() || hud.isShelterOpen()) {
       input.sampleCommand();
       return;
     }
@@ -490,12 +521,13 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       lootState = updateLooting(command.search, position, step);
 
       const atHome = shelter.isHome(position.x, position.z);
+      const bonus = atHome ? shelter.stats() : null;
       const state = needs.update(step, {
         running: command.run && player.speed() > 0.5,
-        drainMultiplier: atHome ? SHELTER.NEEDS_MULTIPLIER : 1,
+        drainMultiplier: bonus ? bonus.needs : 1,
       });
       for (const warning of state.warnings) say(warning, 'bad');
-      player.setRegenFactor(state.canRegenerate ? (atHome ? SHELTER.REGEN_MULTIPLIER : 1) : 0);
+      player.setRegenFactor(state.canRegenerate ? (bonus ? bonus.regen : 1) : 0);
       if (state.damage > 0 && player.takeDamage(state.damage)) {
         looting.cancel();
         say(needs.thirst() <= 0 ? 'Caes deshidratado' : 'Caes de inanición', 'bad');
@@ -505,13 +537,28 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     sinceSave += step;
     if (sinceSave >= SAVE.INTERVAL) saveNow();
 
+    // The shelter: generator fuel burns, the palisade keeps zombies out.
+    if (shelter.update(step)) say('El generador del refugio se ha quedado sin combustible', 'bad');
+    syncSafeZone();
+    const home = shelter.current();
+    const homeStats = shelter.stats();
+    const barrier = home && homeStats?.intact
+      ? {
+          x: home.door.x,
+          z: home.door.z,
+          radius: SHELTER.BARRIER_RADIUS,
+          onHit: () => {
+            if (shelter.damage(SHELTER.BARRICADE_DAMAGE)) say('¡Han roto la barricada del refugio! Repárala con chatarra (G)', 'bad');
+          },
+        }
+      : null;
     horde.fixedUpdate(step, position, (damage) => {
       const fatal = player.takeDamage(damage);
       if (fatal) {
         looting.cancel();
         say('Te han derribado', 'bad');
       }
-    });
+    }, barrier);
 
     tick += 1;
     transport.publish(tick, [
@@ -526,6 +573,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   };
 
   const render = (alpha: number, dt: number): void => {
+    shelterVisual.update(dt, shelter.current(), shelter.stats());
     player.render(alpha, dt);
 
     const visual = player.position();
@@ -575,10 +623,15 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
             ? { key: 'F', icon: 'backpack', text: `Recoger lo que no te cupo (${leftCount})`, blocked: false }
             : { key: null, icon: 'backpack', text: `Aquí dejaste ${leftCount} cosas: haz sitio en la mochila`, blocked: true }
           : shelter.isShelter(candidate.meta.id)
-          ? { key: null, icon: 'shelter', text: 'Tu refugio: aquí te recuperas antes', blocked: false }
+          ? { key: 'G', icon: 'shelter', text: 'Tu refugio: mejorar y reparar la empalizada', blocked: false }
           : emptied
             ? scrap >= SHELTER.SCRAP_COST
-              ? { key: 'G', icon: 'shelter', text: `Fortificar como refugio (${SHELTER.SCRAP_COST} chatarra)`, blocked: false }
+              ? {
+                  key: 'G',
+                  icon: 'shelter',
+                  text: `Fortificar como refugio (${SHELTER.SCRAP_COST} chatarra)${home ? ` · dejas el actual (nivel ${home.level})` : ''}`,
+                  blocked: false,
+                }
               : {
                   key: null,
                   icon: 'scrap',
@@ -624,7 +677,19 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       health: player.health(),
       hunger: needs.hunger(),
       thirst: needs.thirst(),
-      shelter: home ? { label: home.label, distance: shelter.distanceFrom(simulation.x, simulation.z) } : null,
+      shelter: home
+        ? {
+            label: home.label,
+            distance: shelter.distanceFrom(simulation.x, simulation.z),
+            atHome: shelter.isHome(simulation.x, simulation.z),
+            stats: shelter.stats() as NonNullable<ReturnType<typeof shelter.stats>>,
+            next: shelter.nextLevel(),
+            repair: shelter.repairCost(),
+            scrap: inventory.countOf('scrap'),
+            fuel: inventory.countOf('fuel'),
+            version: shelter.version(),
+          }
+        : null,
       dead: player.isDead(),
       respawnIn: player.respawnIn(),
       weaponId,
@@ -692,6 +757,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       window.removeEventListener('resize', onResize);
       input.dispose();
       horde.dispose();
+      shelterVisual.dispose();
       chunkManager.dispose();
       player.dispose();
       transport.disconnect();
