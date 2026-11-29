@@ -86,8 +86,9 @@ Por qué así:
   que necesitemos buffers, offsets de polígono o booleanas serias (aceras, parcelas).
 - **GDAL/OGR descartado por ahora**: es la herramienta correcta para formatos pesados
   (Shapefile, GeoPackage, GeoTIFF, `.osm.pbf`) y para el DEM del terreno. Es una dependencia
-  nativa que no queremos imponer a cada desarrollador para arrancar el juego. Se incorporará
-  como paso opcional del pipeline cuando entre el relieve o datos catastrales.
+  nativa que no queremos imponer a cada desarrollador para arrancar el juego. No hizo falta
+  para el relieve: las teselas Terrarium son PNG y se leen con un decodificador propio; el
+  `.osm.pbf` también tiene lector propio. Entraría con datos catastrales o un MDT oficial.
 - **PostGIS descartado por ahora**: no hay servidor. Su sitio está en la fase 4, como almacén
   autoritativo del mundo y de los datos persistentes del multijugador, y como generador de
   chunks bajo demanda en vez de ficheros estáticos.
@@ -158,8 +159,10 @@ Plan: **Node + Colyseus (MIT) + PostgreSQL/PostGIS**.
    submétrico hasta unas decenas de km y crece con la distancia. Para un mundo continental
    habría que trabajar por regiones con origen propio, o pasar a coordenadas dobles con
    rebasing del origen.
-2. **Terreno plano (y = 0).** No hay modelo digital de elevaciones todavía; es el siguiente
-   paso natural del pipeline (GDAL más mallas de terreno por chunk).
+2. **Relieve de ~30 m.** La elevación viene de Terrarium (fuentes de 25-30 m) en una
+   rejilla de 32 m por chunk: valles y montañas sí, taludes y escalones no. Sin pendiente
+   máxima para andar, y los puentes siguen el terreno. Un MDT oficial de 5 m (IGN) daría
+   más detalle a cambio de más datos y de descargarlo a mano.
 3. **Multipolígonos.** Los edificios conservan sus patios (anillos interiores); las áreas
    (agua, parques) se quedan con el anillo exterior.
 4. **Alturas estimadas.** Donde OSM no da `height` ni `building:levels` se aplica una altura

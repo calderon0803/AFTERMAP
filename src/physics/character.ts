@@ -151,13 +151,15 @@ export const createCharacter = (physics: PhysicsWorld, spawn: { x: number; z: nu
     },
 
     /** @param point world coordinates */
-    teleport: (point: { x: number, z: number }) => {
+    /** @param point world coordinates; y is the ground height there (0 when omitted) */
+    teleport: (point: { x: number; z: number; y?: number }) => {
       verticalSpeed = 0;
       // Far teleports first move physics space there, so the body lands near its origin.
       physics.rebase(point.x, point.z);
       const { x, z } = physics.toLocal(point.x, point.z);
-      body.setTranslation({ x, y: centerY + 0.2, z }, true);
-      body.setNextKinematicTranslation({ x, y: centerY + 0.2, z });
+      const y = (point.y ?? 0) + centerY + 0.2;
+      body.setTranslation({ x, y, z }, true);
+      body.setNextKinematicTranslation({ x, y, z });
     },
 
     /**

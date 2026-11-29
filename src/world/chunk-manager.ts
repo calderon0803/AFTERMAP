@@ -34,6 +34,8 @@ import type { RegionTable } from '../shared/region-pack.ts';
 import type { BuildingMeta, BuiltChunk, ChunkCollision, MeshArrays, WorldManifest } from '../shared/types.ts';
 import type { WorkerReply, WorkerRequest } from './chunk-messages.ts';
 import type { FootprintGrid } from './footprint-grid.ts';
+import { createTerrainGrid, heightAt as terrainHeightAt } from './terrain.ts';
+import type { TerrainGrid } from './terrain.ts';
 
 /** Where a chunk's bytes are inside its region pack. */
 type ChunkLocation = { regionKey: string; gzip: boolean; offset: number; length: number };
@@ -55,6 +57,9 @@ type ChunkRecord = {
   collision?: ChunkCollision;
   minimap?: Float32Array;
   footprints?: FootprintGrid | null;
+  /** Relief of the chunk, for heightAt(); null in flat worlds. */
+  terrain?: TerrainGrid | null;
+  terrainCollision?: { vertices: Float32Array; indices: Uint32Array };
   triangles?: number;
   hasPhysics?: boolean;
 };
@@ -196,6 +201,8 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     record.group = group;
     record.geometries = geometries;
     record.meta = built.meta;
+    record.terrain = built.terrain ? createTerrainGrid(built.terrain, ...parseChunkKey(built.key), chunkSize) : null;
+    record.terrainCollision = built.terrainCollision;
     record.collision = built.collision;
     record.minimap = built.minimap;
     {
@@ -373,10 +380,17 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     const record = chunks.get(key);
     if (!record || record.state !== 'ready') return;
 
-    if (wanted && !record.hasPhysics && record.collision?.indices.length) {
+    // With relief every chunk has ground to stand on, walls or not.
+    if (wanted && !record.hasPhysics && record.collision && (record.collision.indices.length || record.terrainCollision)) {
       if (budget.adds <= 0) return;
       budget.adds -= 1;
-      physics.addChunk(key, record.collision.vertices, record.collision.indices, record.collision.corner);
+      physics.addChunk(
+        key,
+        record.collision.vertices,
+        record.collision.indices,
+        record.collision.corner,
+        record.terrainCollision,
+      );
       record.hasPhysics = true;
     } else if (!wanted && record.hasPhysics) {
       physics.removeChunk(key);
@@ -512,6 +526,16 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     const location = locate(cx, cz);
     if (location === undefined) return false;
     return location === null || chunks.get(chunkKey(cx, cz))?.state === 'ready';
+  };
+
+  /**
+   * Ground height at a point, on the triangles that are drawn and collided
+   * with. 0 in flat worlds; null while the chunk there is not loaded yet.
+   */
+  const heightAt = (x: number, z: number): number | null => {
+    const record = chunks.get(chunkKey(chunkIndexOf(x, chunkSize), chunkIndexOf(z, chunkSize)));
+    if (!record || record.state !== 'ready') return manifest.terrain ? null : 0;
+    return record.terrain ? terrainHeightAt(record.terrain, x, z) : 0;
   };
 
   /**
@@ -694,6 +718,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     stats,
     isReadyAt,
     isInWorld,
+    heightAt,
     areaProgress,
     pickables,
     featureAt,

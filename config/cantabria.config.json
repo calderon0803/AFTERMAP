@@ -1,6 +1,6 @@
 {
   "name": "Cantabria",
-  "attribution": "© OpenStreetMap contributors (ODbL)",
+  "attribution": "© OpenStreetMap contributors (ODbL) · relieve: Terrarium (Mapzen, AWS Open Data)",
   "origin": {
     "lat": 43.3492,
     "lon": -4.0467
@@ -33,5 +33,12 @@
     "residential": 9,
     "service": 6,
     "footway": 3
+  },
+  "elevation": {
+    "url": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+    "zoom": 12,
+    "samples": 9,
+    "cacheDir": "data/raw/terrarium",
+    "attribution": "Terrarium (Mapzen, AWS Open Data): SRTM, EU-DEM y otras fuentes"
   }
 }

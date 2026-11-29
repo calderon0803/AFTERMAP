@@ -28,6 +28,24 @@ import {
   shadeVariationOf,
 } from './palette.ts';
 import { simplifyRing } from './ring-simplify.ts';
+import { createTerrainGrid, heightRange, pushDrapedPolygon, pushTerrainGrid, terrainTrimesh } from './terrain.ts';
+import type { TerrainGrid } from './terrain.ts';
+
+/** On a slope walls go this far into the ground, so no gap shows on the downhill side. */
+const BURY_DEPTH = 0.5;
+
+/**
+ * Where a building's walls start and end: from (just under) the lowest ground
+ * of its footprint to its height above the highest. On flat ground that is
+ * minH to h, as before relief.
+ */
+const buildingSpan = (building: ChunkBuilding, grid: TerrainGrid | null): { base: number; top: number } => {
+  const { min, max } = heightRange(grid, building.ring);
+  const minH = building.minH ?? 0;
+  const base = min + minH - (grid && minH === 0 ? BURY_DEPTH : 0);
+  const top = max + Math.max(building.h, minH + 2);
+  return { base, top };
+};
 
 // Layer heights. Physics puts the character's feet at y = 0, so these stay
 // within a few centimetres of it: any more and the character looks sunk into
@@ -41,42 +59,6 @@ const ROAD_Y = 0.03;
  * Accumulator for flat, non-indexed geometry.
  */
 const createSink = (): { position: number[], normal: number[], color: number[] } => ({ position: [], normal: [], color: [] });
-
-/**
- * Triangulates a flat ring and appends it as an upward-facing surface.
- * @param ring flat [x, z, ...]
- */
-const pushHorizontalPolygon = (sink: ReturnType<typeof createSink>, ring: number[], y: number, color: number[]) => {
-  const contour = [];
-  for (let i = 0; i < ring.length; i += 2) {
-    contour.push(new THREE.Vector2(ring[i], ring[i + 1]));
-  }
-
-  let faces;
-  try {
-    faces = THREE.ShapeUtils.triangulateShape(contour, []);
-  } catch {
-    return;
-  }
-
-  for (const face of faces) {
-    const a = contour[face[0]];
-    const b = contour[face[1]];
-    const c = contour[face[2]];
-
-    // Triangulation does not promise a winding, and a down-facing triangle is
-    // invisible under back-face culling. Decide per triangle: with Y up, the
-    // surface faces upwards when its XZ shoelace is negative.
-    const twiceArea = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-    const ordered = twiceArea > 0 ? [a, c, b] : [a, b, c];
-
-    for (const point of ordered) {
-      sink.position.push(point.x, y, point.y);
-      sink.normal.push(0, 1, 0);
-      sink.color.push(color[0], color[1], color[2]);
-    }
-  }
-};
 
 /**
  * Turns a footprint into a Three.js shape.
@@ -104,9 +86,14 @@ const ringToPath = (ring: number[]): THREE.Path => {
  * Extrudes one footprint into a vertex-coloured prism.
  * @returns null when the footprint cannot be triangulated
  */
-const extrudeBuilding = (ring: FlatRing, holes: FlatRing[], building: ChunkBuilding): THREE.BufferGeometry | null => {
-  const baseY = building.minH ?? 0;
-  const height = Math.max(building.h - baseY, 2);
+const extrudeBuilding = (
+  ring: FlatRing,
+  holes: FlatRing[],
+  building: ChunkBuilding,
+  span: { base: number; top: number },
+): THREE.BufferGeometry | null => {
+  const baseY = span.base;
+  const height = span.top - span.base;
 
   let geometry;
   try {
@@ -137,7 +124,7 @@ const extrudeBuilding = (ring: FlatRing, holes: FlatRing[], building: ChunkBuild
     const y = position.getY(i);
     const isRoof = y >= topY - 0.01;
     // Subtle vertical gradient: upper floors catch more light.
-    const shade = variation * (isRoof ? ROOF_TINT : 0.9 + 0.18 * (y / topY));
+    const shade = variation * (isRoof ? ROOF_TINT : 0.9 + 0.18 * ((y - baseY) / height));
     colors[i * 3] = base[0] * shade;
     colors[i * 3 + 1] = base[1] * shade;
     colors[i * 3 + 2] = base[2] * shade;
@@ -187,7 +174,12 @@ const mergeTile = (geometries: THREE.BufferGeometry[], owners: number[]): { arra
  * Each tile also gets a LOD mesh with simplified footprints, drawn instead of
  * the full one when the camera is zoomed out (see BUILDING_LOD).
  */
-const buildBuildings = (buildings: ChunkBuilding[], chunk: ChunkData, chunkSize: number): { tiles: BuildingTile[]; meta: BuildingMeta[]; boxes: Float32Array } => {
+const buildBuildings = (
+  buildings: ChunkBuilding[],
+  chunk: ChunkData,
+  chunkSize: number,
+  grid: TerrainGrid | null,
+): { tiles: BuildingTile[]; meta: BuildingMeta[]; boxes: Float32Array } => {
   const meta = [];
   const boxes = [];
   const tileSize = BUILDING_LOD.TILE_SIZE;
@@ -200,13 +192,15 @@ const buildBuildings = (buildings: ChunkBuilding[], chunk: ChunkData, chunkSize:
   const tiles: Map<number, { full: THREE.BufferGeometry[], fullOwners: number[], lod: THREE.BufferGeometry[], lodOwners: number[] }> = new Map();
 
   for (const building of buildings) {
-    const full = extrudeBuilding(building.ring, building.holes ?? [], building);
+    // Both meshes share one span: the LOD must not jump when the zoom switches.
+    const span = buildingSpan(building, grid);
+    const full = extrudeBuilding(building.ring, building.holes ?? [], building, span);
     if (!full) continue;
 
     const simplified = simplifiedFootprintOf(building);
     // Unchanged footprints reuse the full prism; a simplified one that no
     // longer triangulates falls back to it too.
-    const lod = (simplified.changed && extrudeBuilding(simplified.ring, simplified.holes, building)) || full.clone();
+    const lod = (simplified.changed && extrudeBuilding(simplified.ring, simplified.holes, building, span)) || full.clone();
 
     const index = meta.length;
     const footprint = footprintOf(building.ring);
@@ -290,7 +284,7 @@ const footprintOf = (ring: number[]): { minX: number, minZ: number, maxX: number
  * Road ribbons. Segments are extended by half a width at both ends so corners
  * overlap instead of leaving a notch.
  */
-const buildRoads = (roads: ChunkRoad[]): ReturnType<typeof createSink> => {
+const buildRoads = (roads: ChunkRoad[], grid: TerrainGrid | null): ReturnType<typeof createSink> => {
   const sink = createSink();
 
   for (const road of roads) {
@@ -314,7 +308,7 @@ const buildRoads = (roads: ChunkRoad[]): ReturnType<typeof createSink> => {
       const px = -uz * half;
       const pz = ux * half;
 
-      pushHorizontalPolygon(
+      pushDrapedPolygon(
         sink,
         [
           x0 - ex + px,
@@ -326,6 +320,7 @@ const buildRoads = (roads: ChunkRoad[]): ReturnType<typeof createSink> => {
           x0 - ex - px,
           z0 - ez - pz,
         ],
+        grid,
         ROAD_Y,
         color,
       );
@@ -338,7 +333,7 @@ const buildRoads = (roads: ChunkRoad[]): ReturnType<typeof createSink> => {
 /**
  * Chunk ground plane plus water, parks and paved surfaces.
  */
-const buildAreas = (chunk: ChunkData, chunkSize: number): ReturnType<typeof createSink> => {
+const buildAreas = (chunk: ChunkData, chunkSize: number, grid: TerrainGrid | null): ReturnType<typeof createSink> => {
   const sink = createSink();
   const x0 = chunk.cx * chunkSize;
   const z0 = chunk.cz * chunkSize;
@@ -349,15 +344,17 @@ const buildAreas = (chunk: ChunkData, chunkSize: number): ReturnType<typeof crea
   // kind 'land', cut by the pipeline); elsewhere, the whole chunk square.
   const land = chunk.areas.filter((area) => area.kind === 'land');
   if (land.length > 0) {
-    for (const area of land) pushHorizontalPolygon(sink, area.ring, GROUND_Y, AREA_COLORS.ground);
+    for (const area of land) pushDrapedPolygon(sink, area.ring, grid, GROUND_Y, AREA_COLORS.ground);
+  } else if (grid) {
+    pushTerrainGrid(sink, grid, AREA_COLORS.ground);
   } else {
-    pushHorizontalPolygon(sink, [x0, z0, x1, z0, x1, z1, x0, z1], GROUND_Y, AREA_COLORS.ground);
+    pushDrapedPolygon(sink, [x0, z0, x1, z0, x1, z1, x0, z1], null, GROUND_Y, AREA_COLORS.ground);
   }
 
   for (const area of chunk.areas) {
     if (area.kind === 'land') continue;
     const color = AREA_COLORS[area.kind] ?? AREA_COLORS.paved;
-    pushHorizontalPolygon(sink, area.ring, area.kind === 'water' ? WATER_Y : AREA_Y, color);
+    pushDrapedPolygon(sink, area.ring, grid, area.kind === 'water' ? WATER_Y : AREA_Y, color);
   }
 
   return sink;
@@ -368,13 +365,12 @@ const buildAreas = (chunk: ChunkData, chunkSize: number): ReturnType<typeof crea
  * coordinates keep float32 precise however far the chunk is from the origin
  * (the physics body is placed at the corner, see physics-world.js).
  */
-const buildCollision = (buildings: ChunkBuilding[], corner: { x: number; z: number }): ChunkCollision => {
+const buildCollision = (buildings: ChunkBuilding[], corner: { x: number; z: number }, grid: TerrainGrid | null): ChunkCollision => {
   const vertices = [];
   const indices = [];
 
   for (const building of buildings) {
-    const baseY = building.minH ?? 0;
-    const topY = Math.max(building.h, baseY + 2);
+    const { base: baseY, top: topY } = buildingSpan(building, grid);
     // Courtyard walls too: the outline alone would leave them walk-through.
     for (const ring of [building.ring, ...(building.holes ?? [])]) {
       const count = ring.length / 2;
@@ -426,16 +422,23 @@ const geometryToArrays = (geometry: THREE.BufferGeometry | null): MeshArrays | n
  * @param chunk chunk JSON as written by the pipeline
  */
 export const buildChunkGeometry = (chunk: ChunkData, chunkSize: number): BuiltChunk => {
-  const { tiles, meta, boxes } = buildBuildings(chunk.buildings ?? [], chunk, chunkSize);
+  const grid = chunk.terrain ? createTerrainGrid(chunk.terrain, chunk.cx, chunk.cz, chunkSize) : null;
+  const { tiles, meta, boxes } = buildBuildings(chunk.buildings ?? [], chunk, chunkSize, grid);
 
   return {
     key: chunk.key,
     buildingTiles: tiles,
-    roads: sinkToArrays(buildRoads(chunk.roads ?? [])),
-    areas: sinkToArrays(buildAreas(chunk, chunkSize)),
-    collision: buildCollision(chunk.buildings ?? [], { x: chunk.cx * chunkSize, z: chunk.cz * chunkSize }),
+    roads: sinkToArrays(buildRoads(chunk.roads ?? [], grid)),
+    areas: sinkToArrays(buildAreas(chunk, chunkSize, grid)),
+    collision: buildCollision(chunk.buildings ?? [], { x: chunk.cx * chunkSize, z: chunk.cz * chunkSize }, grid),
     minimap: boxes,
     meta,
+    ...(grid && chunk.terrain
+      ? {
+          terrain: { samples: grid.samples, heights: Float32Array.from(chunk.terrain.heights) },
+          terrainCollision: terrainTrimesh(grid),
+        }
+      : {}),
   };
 };
 
@@ -458,5 +461,7 @@ export const transferablesOf = (built: BuiltChunk): ArrayBuffer[] => {
   }
   buffers.push(built.collision.vertices.buffer, built.collision.indices.buffer);
   buffers.push(built.minimap.buffer);
+  if (built.terrain) buffers.push(built.terrain.heights.buffer);
+  if (built.terrainCollision) buffers.push(built.terrainCollision.vertices.buffer, built.terrainCollision.indices.buffer);
   return buffers as ArrayBuffer[];
 };

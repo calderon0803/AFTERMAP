@@ -50,7 +50,7 @@ con las alternativas descartadas y por qué. En una línea cada una:
 | Capa | Elección | Razón corta |
 |---|---|---|
 | Render | **Three.js** | Librería, no framework: el streaming y los draw calls son nuestros |
-| Geografía | **Pipeline propio en Node**, cero dependencias | Proyectar/trocear/recortar son ~300 líneas; GDAL y PostGIS llegarán con el relieve y el servidor |
+| Geografía | **Pipeline propio en Node**, cero dependencias | Proyectar, trocear, recortar, leer PBF y teselas de elevación es código propio; PostGIS llegará con el servidor |
 | Física | **Rapier** (Apache-2.0) | El mismo motor corre en Node: simulación autoritativa futura con el mismo código |
 | Lenguaje | **TypeScript estricto** (sin emitir) | Tipos compartidos entre pipeline, worker y juego; Vite y Node solo borran los tipos |
 | Build | **Vite** | Workers y WASM nativos, HMR instantáneo |
@@ -101,7 +101,8 @@ Están documentadas donde corresponde, pero conviene conocerlas antes de tocar n
    (`physics.isTerrain`) y solo choca con muros; el suelo lo resuelve un **anclaje por
    rayo** (apoyo, aterrizaje, bajar escalones). Contra muros el *nudge* por defecto
    (1e-4) **es necesario**: sin él, rozar una fachada frenaba al personaje a la mitad.
-   Si añades terreno nuevo (el relieve), regístralo en `isTerrain`.
+   El relieve ya está registrado (`terrainHandles` en `physics-world.ts`): si añades otro
+   tipo de suelo, regístralo en `isTerrain` o el personaje chocará contra él como un muro.
    Para probar cambios aquí, simula en Node con el mundo real (`createPhysicsWorld` +
    `createCharacter`) y barre **todas** las direcciones: los fallos dependen del ángulo.
    En Node, carga la física con `initPhysics(() => import('@dimforge/rapier3d-compat'))`
@@ -192,6 +193,29 @@ los límites del chunk (Sutherland-Hodgman) para que el río no desaparezca al d
 un chunk. El generador sintético admite **costa** o **río** (`config/world.config.json`);
 Torrelavega usa río, con las calles paralelas al cauce suprimidas y las perpendiculares
 cruzándolo como puentes.
+
+**Relieve** (`tools/lib/elevation.ts`, `src/world/terrain.ts`, `config.elevation`). La
+elevación sale de las teselas Terrarium (AWS Open Data, sin clave; en España, fuentes de
+25-30 m), al zoom 12 (~28 m por píxel): 273 teselas para Cantabria, 30 MB, descargadas una
+vez a `data/raw/terrarium/`. Cada chunk lleva una rejilla de **9×9 alturas** (cada 32 m,
+en decímetros, compartidas en los bordes con sus vecinos): 9 MB más para toda la región.
+Máximo: 2.581 m en los Picos. Junto a la costa el dato baja al fondo del mar, así que la
+tierra se recorta a 0 m.
+Todo usa **la misma triangulación** (cada celda partida por la misma diagonal): la malla
+del suelo, el trimesh de física, `heightAt()` y el **drapeado**, que recorta cada
+triángulo de una calle, un área o la costa contra los triángulos del terreno y lo apoya en
+su plano, así que nada flota ni se hunde entre muestras. Los edificios se extruyen desde
+medio metro bajo el punto más bajo de su huella hasta su altura sobre el más alto.
+El terreno es un trimesh por chunk registrado como **terreno** en la física (trampa nº 1).
+El jugador se coloca con `placeOnGround` (`game.ts`): al arrancar, al reaparecer y si cae
+por debajo del suelo; si el terreno de destino aún no ha llegado, queda retenido ahí
+hasta que llega. Los zombis andan a la altura del suelo y su línea de visión va de ojos a
+ojos en 3D: una colina tapa, una cuesta no. Medido: los pies siguen el suelo con desviación
+0 en el chunk más empinado de Cantabria (492 m de desnivel en 256 m), a velocidad completa;
+el worker tarda ~1,3 ms por chunk y dar de alta el terreno en Rapier, ~0,06 ms.
+Limitaciones asumidas: no hay pendiente máxima (se sube cualquier ladera a la misma
+velocidad), los puentes siguen el terreno del valle y la rejilla de 32 m suaviza
+acantilados.
 
 **Frontera** (`tools/lib/boundary.ts`, `config.boundary`). La de Cantabria sale de su
 relación administrativa en el propio extracto (349013: la costa, los islotes y el enclave
@@ -298,10 +322,7 @@ sigue sin guardar. Cambiar el formato exige subir `SAVE.VERSION`.
 
 ## 8. Qué falta, por orden de valor
 
-1. **Relieve.** Hoy el terreno es plano (y = 0). Es el siguiente salto grande: DEM con
-   GDAL, malla de terreno por chunk y heightfield de Rapier. El anclaje por rayo del
-   personaje ya funcionaría sin cambios.
-2. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
+1. **Multijugador.** La costura está puesta (`src/net/`): paso fijo, comandos numerados,
    simulación del personaje sin dependencias de Three.js. Falta la sala de Colyseus en
    Node y la reconciliación.
 

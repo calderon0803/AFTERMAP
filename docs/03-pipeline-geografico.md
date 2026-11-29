@@ -94,6 +94,16 @@ habría que trabajar por regiones con origen propio.
 | Viales | densificados y cortados en tramos por chunk | una avenida de dos puntos cruza media ciudad; sin densificar caería entera en el chunk de su punto medio |
 | Áreas | recortadas contra cada chunk (Sutherland-Hodgman) | el mar es mayor que un chunk: asignarlo por centroide lo haría desaparecer al descargarse ese chunk |
 
+### Relieve
+
+Con `"elevation"` en la configuración (Cantabria), `tools/lib/elevation.ts` descarga las
+teselas Terrarium que cubren el mundo (una vez, a `data/raw/terrarium/`; cada píxel codifica
+metros como R·256 + G + B/256 − 32768) y las muestrea con interpolación bilineal. Cada chunk
+recibe una rejilla de `samples`×`samples` alturas (9×9: una cada 32 m), redondeadas al
+decímetro y con 0 m como mínimo, porque junto a la costa el dato baja al fondo del mar. El
+códec las guarda como diferencias en *varint* (formato v4). El mundo sintético no tiene
+relieve.
+
 ### Salida
 
 ```
@@ -120,8 +130,9 @@ empieza en una calle, no dentro de un edificio.
 
 ## Lo que falta
 
-- **Relieve.** Hoy el terreno es plano (y = 0). El paso natural: un DEM, GDAL para
-  recortarlo por chunk y un heightfield por chunk en Rapier.
+- **Relieve más fino.** Hoy es Terrarium (~28 m) en una rejilla de 32 m por chunk; un MDT
+  de 5 m del IGN daría taludes y escalones, con más datos por chunk.
+- **Puentes.** Los viales siguen el terreno: un puente baja al fondo del valle.
 - **Huecos en áreas.** Las áreas (agua, parques) se quedan con su anillo exterior: una
   isla en un estanque se pinta como agua.
 - **Aceras y mobiliario.** Requieren offsets de polígono: ahí es donde entraría Turf.js.

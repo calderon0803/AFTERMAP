@@ -81,7 +81,9 @@ export const createPhysicsWorld = () => {
   );
 
   /** Chunk key -> static body */
-  const chunkBodies = new Map<string, { body: RigidBody; corner: { x: number; z: number } }>();
+  const chunkBodies = new Map<string, { body: RigidBody; corner: { x: number; z: number }; groundHandle: number | null }>();
+  /** Colliders of the relief: walked on, never collided with. */
+  const terrainHandles = new Set<number>();
 
   return {
     RAPIER: R,
@@ -128,18 +130,31 @@ export const createPhysicsWorld = () => {
      * @param vertices relative to `corner`
      * @param corner world position the vertices are relative to
      */
-    addChunk: (key: string, vertices: Float32Array, indices: Uint32Array, corner: { x: number, z: number }) => {
-      if (chunkBodies.has(key) || indices.length === 0) return;
+    addChunk: (
+      key: string,
+      vertices: Float32Array,
+      indices: Uint32Array,
+      corner: { x: number; z: number },
+      ground?: { vertices: Float32Array; indices: Uint32Array },
+    ) => {
+      if (chunkBodies.has(key) || (indices.length === 0 && !ground)) return;
       const body = world.createRigidBody(
         R.RigidBodyDesc.fixed().setTranslation(corner.x - origin.x, 0, corner.z - origin.z),
       );
-      world.createCollider(R.ColliderDesc.trimesh(vertices, indices), body);
-      chunkBodies.set(key, { body, corner });
+      if (indices.length > 0) world.createCollider(R.ColliderDesc.trimesh(vertices, indices), body);
+      // The relief: terrain, so the character controller ignores it and the
+      // floor ray stands on it (see character.ts).
+      const groundHandle = ground
+        ? world.createCollider(R.ColliderDesc.trimesh(ground.vertices, ground.indices), body).handle
+        : null;
+      if (groundHandle !== null) terrainHandles.add(groundHandle);
+      chunkBodies.set(key, { body, corner, groundHandle });
     },
 
     removeChunk: (key: string) => {
       const entry = chunkBodies.get(key);
       if (!entry) return;
+      if (entry.groundHandle !== null) terrainHandles.delete(entry.groundHandle);
       world.removeRigidBody(entry.body);
       chunkBodies.delete(key);
     },
@@ -150,7 +165,8 @@ export const createPhysicsWorld = () => {
      * Whether a collider is terrain (walked on, found by ray) rather than an
      * obstacle (collided with). The character controller ignores terrain.
      */
-    isTerrain: (collider: { handle: number }): boolean => collider.handle === groundCollider.handle,
+    isTerrain: (collider: { handle: number }): boolean =>
+      collider.handle === groundCollider.handle || terrainHandles.has(collider.handle),
 
     colliderCount: () => world.colliders.len(),
 
