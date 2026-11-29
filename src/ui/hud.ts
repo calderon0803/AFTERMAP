@@ -17,6 +17,7 @@
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
 import { displayNameOf, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
+import { hydrateIcons, icon } from './icons.ts';
 
 import type { BuildingMeta, WorldManifest } from '../shared/types.ts';
 
@@ -51,8 +52,8 @@ export type HudData = {
   ammo: number;
   items: { id: string; count: number }[];
   inventoryVersion: number;
-  /** What the player can do right here; `key` is drawn as a keycap. */
-  prompt: { key: string | null; text: string; blocked: boolean } | null;
+  /** What the player can do right here; `key` is drawn as a keycap, `icon` beside it. */
+  prompt: { key: string | null; icon: string; text: string; blocked: boolean } | null;
   loot: { label: string; progress: number; remaining: number } | null;
 };
 
@@ -102,6 +103,7 @@ const byId = (id: string): HTMLElement => {
 };
 
 export const createHud = () => {
+  hydrateIcons();
   const nodes = {
     worldName: byId('world-name'),
     debugPanel: byId('debug-panel'),
@@ -308,13 +310,20 @@ export const createHud = () => {
             const weapon = WEAPONS[id];
             const slot = document.createElement('div');
             slot.className = `slot${id === data.weaponId ? ' slot--active' : ''}`;
+            slot.title = weapon.name;
             const name = document.createElement('span');
             name.className = 'slot__name';
             name.textContent = weapon.name;
             const detail = document.createElement('span');
             detail.className = `slot__detail${weapon.ammo && data.ammo < (weapon.perShot ?? 1) ? ' slot__detail--empty' : ''}`;
-            detail.textContent = weapon.ammo ? `${data.ammo} balas` : 'cuerpo a cuerpo';
-            slot.append(keycap(String(index + 1)), name, detail);
+            if (weapon.ammo) {
+              const count = document.createElement('span');
+              count.textContent = String(data.ammo);
+              detail.append(icon('ammo'), count);
+            } else {
+              detail.textContent = 'cuerpo a cuerpo';
+            }
+            slot.append(keycap(String(index + 1)), icon(id, 'icon slot__icon'), name, detail);
             return slot;
           }),
         );
@@ -329,26 +338,35 @@ export const createHud = () => {
           empty.textContent = 'Nada más. Registra edificios para encontrar cosas.';
           nodes.inventory.replaceChildren(empty);
         } else {
-          const children = [];
-          for (const entry of rest) {
-            const name = document.createElement('span');
-            name.textContent = displayNameOf(entry.id);
-            const count = document.createElement('b');
-            count.textContent = `×${entry.count}`;
-            children.push(name, count);
-          }
-          nodes.inventory.replaceChildren(...children);
+          // One tile per item: icon and count up front, name underneath.
+          nodes.inventory.replaceChildren(
+            ...rest.map((entry) => {
+              const tile = document.createElement('div');
+              tile.className = 'item';
+              tile.title = displayNameOf(entry.id);
+              const count = document.createElement('b');
+              count.textContent = `×${entry.count}`;
+              const name = document.createElement('span');
+              name.textContent = displayNameOf(entry.id);
+              tile.append(icon(entry.id, 'icon item__icon'), count, name);
+              return tile;
+            }),
+          );
         }
       }
 
       if (data.prompt) {
         write(nodes.prompt, 'hidden', false);
-        const nextPrompt = `${data.prompt.key ?? ''}|${data.prompt.text}`;
+        const nextPrompt = `${data.prompt.key ?? ''}|${data.prompt.icon}|${data.prompt.text}`;
         if (nextPrompt !== promptKey) {
           promptKey = nextPrompt;
           const text = document.createElement('span');
           text.textContent = data.prompt.text;
-          nodes.prompt.replaceChildren(...(data.prompt.key ? [keycap(data.prompt.key), text] : [text]));
+          nodes.prompt.replaceChildren(
+            ...(data.prompt.key ? [keycap(data.prompt.key)] : []),
+            icon(data.prompt.icon),
+            text,
+          );
         }
         write(nodes.prompt, 'className', `prompt${data.prompt.blocked ? ' prompt--blocked' : ''}`);
       } else {

@@ -11,8 +11,8 @@
 
     <div id="ui">
       <section class="panel panel--score" aria-label="Partida">
-        <div class="score"><span>Abatidos</span><b id="stat-kills">0</b></div>
-        <div class="score"><span>Registrados</span><b id="stat-looted">0</b></div>
+        <div class="score" title="Infectados abatidos"><i data-icon="kills"></i><b id="stat-kills">0</b></div>
+        <div class="score" title="Edificios registrados"><i data-icon="looted"></i><b id="stat-looted">0</b></div>
       </section>
 
       <div class="log" id="event-log"></div>
@@ -57,26 +57,26 @@
 
       <section class="panel panel--vitals" aria-label="Estado">
         <div class="vital vital--health">
-          <div class="vital__head"><span>Salud</span><b id="vital-health">100</b></div>
+          <div class="vital__head"><i data-icon="health" class="icon--health"></i><span>Salud</span><b id="vital-health">100</b></div>
           <div class="bar bar--health"><i id="vital-health-bar"></i></div>
-          <div class="vital__action" id="action-bandage"><kbd>H</kbd> vendarte <b id="count-bandage">0</b></div>
+          <div class="vital__action" id="action-bandage" title="Vendas"><kbd>H</kbd><i data-icon="bandage"></i>vendarte<b id="count-bandage">0</b></div>
         </div>
         <div class="vital">
-          <div class="vital__head"><span>Hambre</span><b id="vital-hunger">100</b></div>
+          <div class="vital__head"><i data-icon="food" class="icon--food"></i><span>Hambre</span><b id="vital-hunger">100</b></div>
           <div class="bar"><i id="vital-hunger-bar"></i></div>
-          <div class="vital__action" id="action-food"><kbd>C</kbd> comer <b id="count-food">0</b></div>
+          <div class="vital__action" id="action-food" title="Comida"><kbd>C</kbd><i data-icon="food"></i>comer<b id="count-food">0</b></div>
         </div>
         <div class="vital">
-          <div class="vital__head"><span>Sed</span><b id="vital-thirst">100</b></div>
+          <div class="vital__head"><i data-icon="water" class="icon--water"></i><span>Sed</span><b id="vital-thirst">100</b></div>
           <div class="bar"><i id="vital-thirst-bar"></i></div>
-          <div class="vital__action" id="action-water"><kbd>B</kbd> beber <b id="count-water">0</b></div>
+          <div class="vital__action" id="action-water" title="Agua"><kbd>B</kbd><i data-icon="water"></i>beber<b id="count-water">0</b></div>
         </div>
       </section>
 
       <div class="bottom-centre">
         <div class="prompt" id="prompt" hidden></div>
         <div class="loot" id="loot-panel" hidden>
-          <div class="loot__label"><span id="loot-label">—</span><b id="loot-remaining">—</b></div>
+          <div class="loot__label"><i data-icon="search"></i><span id="loot-label">—</span><b id="loot-remaining">—</b></div>
           <div class="bar bar--loot"><i id="loot-bar"></i></div>
         </div>
         <div class="hotbar" id="weapon-slots" aria-label="Armas"></div>
@@ -84,9 +84,9 @@
       </div>
 
       <section class="panel panel--pack" aria-label="Mochila y refugio">
-        <h2>Mochila</h2>
+        <h2><i data-icon="backpack"></i>Mochila</h2>
         <div id="inventory-list" class="inventory"><span class="muted">Vacía</span></div>
-        <h2 class="pack__shelter">Refugio</h2>
+        <h2 class="pack__shelter"><i data-icon="shelter"></i>Refugio</h2>
         <p id="vital-shelter" class="shelter">—</p>
       </section>
 
@@ -99,25 +99,25 @@
           </p>
           <div class="help__groups">
             <div>
-              <h3>Moverse</h3>
+              <h3><i data-icon="move"></i>Moverse</h3>
               <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas · andar</p>
               <p><kbd>Shift</kbd> correr</p>
               <p><kbd>Espacio</kbd> saltar</p>
             </div>
             <div>
-              <h3>Luchar</h3>
+              <h3><i data-icon="fight"></i>Luchar</h3>
               <p><kbd>Clic izq.</kbd> atacar</p>
               <p><kbd>1</kbd>–<kbd>5</kbd> elegir arma · <kbd>R</kbd> siguiente</p>
               <p>Las armas de fuego gastan munición y hacen ruido</p>
             </div>
             <div>
-              <h3>Sobrevivir</h3>
+              <h3><i data-icon="survive"></i>Sobrevivir</h3>
               <p><kbd>F</kbd> mantener junto a una fachada · registrar</p>
               <p><kbd>H</kbd> vendarte · <kbd>C</kbd> comer · <kbd>B</kbd> beber</p>
               <p><kbd>G</kbd> fortificar un edificio vacío como refugio</p>
             </div>
             <div>
-              <h3>Cámara</h3>
+              <h3><i data-icon="camera"></i>Cámara</h3>
               <p><kbd>Q</kbd><kbd>E</kbd> girar</p>
               <p><kbd>Rueda</kbd> o <kbd>+</kbd><kbd>−</kbd> zoom</p>
               <p><kbd>Clic der.</kbd> ver datos de un edificio</p>
@@ -125,10 +125,16 @@
           </div>
           <button type="button" id="help-close" class="button">Entendido</button>
           <p class="help__foot"><kbd>F1</kbd> abre y cierra esta ayuda · <kbd>F3</kbd> datos técnicos</p>
+          <p class="help__credits">
+            Iconos de <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>
+            (Lorc, Delapouite y otros autores), licencia
+            <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>.
+          </p>
         </section>
       </div>
 
       <div class="dead" id="dead-overlay" hidden>
+        <i data-icon="kills" class="dead__icon"></i>
         <h2>Te han alcanzado</h2>
         <p id="dead-message">Reapareces en…</p>
       </div>

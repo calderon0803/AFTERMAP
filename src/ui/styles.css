@@ -85,6 +85,34 @@ body {
   color: var(--ui-muted);
 }
 
+/* Icons (src/ui/icons.ts, from game-icons.net): silhouettes coloured like the text around them. */
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  vertical-align: -3px;
+}
+
+.icon--health {
+  color: var(--ui-danger);
+}
+
+.icon--food {
+  color: #d9a35a;
+}
+
+.icon--water {
+  color: #6fa8c9;
+}
+
+.panel h2 .icon,
+.help h3 .icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
 /* Keys, everywhere they are mentioned. */
 kbd {
   display: inline-block;
@@ -116,7 +144,14 @@ kbd {
 .score {
   display: flex;
   gap: 6px;
-  align-items: baseline;
+  align-items: center;
+  font-size: 14px;
+}
+
+.score .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--ui-muted);
 }
 
 /* ------------------------------------------------------------ map */
@@ -260,7 +295,12 @@ kbd {
 
 .vital__head {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.vital__head b {
+  margin-left: auto;
 }
 
 .vital--health .vital__head b {
@@ -375,8 +415,12 @@ kbd {
 
 .loot__label {
   display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  align-items: center;
+  gap: 8px;
+}
+
+.loot__label b {
+  margin-left: auto;
 }
 
 .loot__label b {
@@ -392,11 +436,11 @@ kbd {
 
 .slot {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto auto 1fr;
   grid-template-rows: auto auto;
   column-gap: 7px;
   align-items: center;
-  min-width: 96px;
+  min-width: 118px;
   padding: 5px 9px;
   border-radius: 6px;
   background: var(--ui-bg);
@@ -404,8 +448,30 @@ kbd {
   backdrop-filter: blur(6px);
 }
 
-.slot kbd {
+.slot kbd,
+.slot__icon {
   grid-row: 1 / 3;
+}
+
+.slot__icon {
+  width: 28px;
+  height: 28px;
+  color: var(--ui-muted);
+}
+
+.slot--active .slot__icon {
+  color: var(--ui-text);
+}
+
+.slot__detail {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.slot__detail .icon {
+  width: 12px;
+  height: 12px;
 }
 
 .slot__name {
@@ -456,12 +522,8 @@ kbd {
 
 .inventory {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 1px 14px;
-}
-
-.inventory span {
-  color: var(--ui-text);
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 
 .inventory .muted {
@@ -470,9 +532,37 @@ kbd {
   font-size: 12px;
 }
 
-.inventory b {
-  text-align: right;
+/* An item tile: icon and count, the name small underneath. */
+.item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: rgba(214, 206, 185, 0.05);
+}
+
+.item__icon {
+  width: 22px;
+  height: 22px;
+  color: var(--ui-text);
+}
+
+.item b {
   color: var(--ui-accent);
+  text-align: right;
+}
+
+.item span {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--ui-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pack__shelter {
@@ -551,6 +641,16 @@ kbd {
 
 .button:hover {
   background: rgba(210, 118, 47, 0.32);
+}
+
+.help__credits {
+  margin: 4px 0 0;
+  font-size: 10px;
+  color: rgba(214, 206, 185, 0.45);
+}
+
+.help__credits a {
+  color: inherit;
 }
 
 .help__foot {
@@ -642,6 +742,13 @@ kbd {
   border-radius: 8px;
   background: rgba(32, 12, 10, 0.78);
   border: 1px solid rgba(198, 72, 58, 0.5);
+}
+
+.dead__icon {
+  width: 34px;
+  height: 34px;
+  color: var(--ui-danger);
+  margin-bottom: 4px;
 }
 
 .dead h2 {

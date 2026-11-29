@@ -12,7 +12,8 @@
     "world:osm": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-world.ts --source overpass",
     "world:file": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-world.ts --source file",
     "world:cantabria": "node --experimental-strip-types --disable-warning=ExperimentalWarning --max-old-space-size=8192 tools/build-world.ts --source geofabrik --config config/cantabria.config.json",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "icons": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-icons.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d": "0.21.0",
@@ -20,6 +21,7 @@
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
+    "@iconify-json/game-icons": "1.2.4",
     "@types/node": "^22.20.7",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",

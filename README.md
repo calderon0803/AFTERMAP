@@ -154,5 +154,8 @@ incluidas y ~1,5 ms de CPU por frame.
 ## Licencias y atribución
 
 Código propio. Dependencias: Three.js (MIT), Rapier (Apache-2.0), Vite (MIT).
+Iconos del HUD: [game-icons.net](https://game-icons.net), de Lorc, Delapouite y otros
+autores, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); el juego
+los cita en la hoja de controles (`F1`).
 Si se usan datos de OpenStreetMap, la ODbL exige atribución: el HUD muestra la que indique
 `config/world.config.json`.
