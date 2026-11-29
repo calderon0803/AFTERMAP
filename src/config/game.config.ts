@@ -100,17 +100,36 @@ export const NEEDS = {
   RESPAWN_LEVEL: 60,
 };
 
-/** A searched building the player has fortified. */
+/**
+ * A searched building the player has fortified, and its upgrades.
+ *
+ * Each level costs materials and improves everything: the radius no zombie
+ * spawns in, how fast health comes back and needs drain at home, and how much
+ * the barricade takes. The barricade is a palisade around the door: while it
+ * stands, zombies cannot get in and hit it instead of the player; broken, the
+ * shelter loses its protection until it is repaired. Level 3 adds a generator
+ * that burns fuel; without fuel it works as level 2.
+ */
 export const SHELTER = {
-  /** Scrap spent boarding it up. */
+  /** Scrap spent boarding it up (level 1). */
   SCRAP_COST: 5,
-  /** No new zombie appears this close to it. */
-  SAFE_RADIUS: 45,
-  /** Distance from the spot it was claimed from that counts as being home. */
+  /** Distance from the door that counts as being home (bonuses, chest). */
   HOME_RADIUS: 10,
-  /** At home: health regenerates this much faster and needs drain this much slower. */
-  REGEN_MULTIPLIER: 3,
-  NEEDS_MULTIPLIER: 0.5,
+  /** Radius of the palisade around the door: inside it, zombies cannot reach the player. */
+  BARRIER_RADIUS: 6,
+  LEVELS: [
+    { name: 'Tapiado', scrap: 5, fuel: 0, safeRadius: 35, regen: 2, needs: 0.7, barricade: 100, generator: false },
+    { name: 'Reforzado', scrap: 10, fuel: 0, safeRadius: 50, regen: 3, needs: 0.5, barricade: 220, generator: false },
+    { name: 'Con generador', scrap: 15, fuel: 2, safeRadius: 70, regen: 4, needs: 0.35, barricade: 350, generator: true },
+  ],
+  /** A repair: this much scrap restores this much barricade. */
+  REPAIR_SCRAP: 1,
+  REPAIR_POINTS: 30,
+  /** What a zombie's blow takes off the barricade. */
+  BARRICADE_DAMAGE: 12,
+  /** Generator: seconds of power per can of fuel, and cans it holds. */
+  FUEL_SECONDS: 300,
+  GENERATOR_CANS: 4,
 };
 
 /** Progress kept in the browser between sessions. */

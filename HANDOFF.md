@@ -362,12 +362,29 @@ disparan de su cargador. El ataque resuelve por cono, sin proyectiles.
 20) y más rápido corriendo. A cero quitan vida, y la vida solo se regenera con las dos por
 encima del 25 %. `C` come y `B` bebe, con la comida y el agua del saqueo.
 
-**Refugio** (`src/game/shelter.ts`). `G` junto a un edificio **ya registrado** lo fortifica
-por 5 de chatarra. Al morir reapareces en el punto desde el que lo fortificaste (fuera del
-edificio, así que es un sitio seguro), no aparecen zombis a menos de 45 m, y a su lado la
-vida se regenera el triple de rápido y el hambre y la sed bajan a la mitad. Se marca en el
-minimapa y, si queda fuera, en el borde, señalando el camino. Fortificar otro edificio
-traslada el refugio.
+**Refugio** (`src/game/shelter.ts`, `shelter-visual.ts`, `SHELTER` en la configuración).
+`G` junto a un edificio **ya registrado** lo fortifica por 5 de chatarra. Al morir
+reapareces en el punto desde el que lo fortificaste (la «puerta», fuera del edificio). Se
+marca en el minimapa y, si queda fuera, en el borde, señalando el camino. Fortificar otro
+edificio traslada el refugio y vuelve a empezar en el nivel 1.
+- **Niveles** (`SHELTER.LEVELS`): 1 Tapiado (5 chatarra), 2 Reforzado (10), 3 Con
+  generador (15 chatarra y 2 combustible). Cada uno amplía el radio sin infectados nuevos
+  (35 / 50 / 70 m), la curación en casa (×2 / ×3 / ×4), cuánto bajan hambre y sed
+  (×0,7 / ×0,5 / ×0,35) y la resistencia de la empalizada (100 / 220 / 350).
+- **Empalizada:** un círculo de 6 m alrededor de la puerta (`BARRIER_RADIUS`). Mientras
+  aguanta, los infectados no pueden entrar (`Barrier` en `zombies.ts`) y, si estás dentro,
+  golpean la empalizada en vez de a ti (12 por golpe). Se repara con chatarra (1 por 30).
+  **Rota**, el refugio no da nada (ni radio seguro ni bonificaciones) hasta repararla.
+- **Generador** (nivel 3): cada bidón da 5 minutos de juego, caben 4. Gasta aunque no
+  estés. Sin combustible, el refugio funciona como el nivel 2.
+- **En el mundo:** una empalizada de postes y travesaños (más alta y densa con el nivel;
+  pierde travesaños con el daño y queda en tocones al romperse), una bandera verde (roja
+  si está rota) y, en el nivel 3, el generador con su farol encendido si tiene combustible.
+  Son dos mallas instanciadas que solo se rehacen cuando el refugio cambia.
+- **Ventana:** `G` estando en el refugio. Pausa el juego. Muestra nivel, empalizada,
+  generador, lo que da ahora y lo que daría el siguiente nivel, con **Reparar**,
+  **Repostar** y **Mejorar**. El aviso de abajo a la derecha dice el estado de la
+  empalizada si está dañada.
 
 **Guardado** (`src/game/save.ts`). `localStorage`, una ranura por mundo
 (`aftermap.save.v1.<nombre>.<fuente>`): los ids de edificio solo valen para el mundo del

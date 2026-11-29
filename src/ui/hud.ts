@@ -17,6 +17,7 @@
 import { NEEDS, SHELTER, SURVIVAL } from '../config/game.config.ts';
 import { stackOf } from '../game/inventory.ts';
 import type { PackEntry, Stored } from '../game/inventory.ts';
+import type { ShelterLevel, ShelterStats } from '../game/shelter.ts';
 import { displayNameOf, ITEMS, WEAPON_SLOTS, WEAPONS } from '../game/items.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import { hydrateIcons, icon } from './icons.ts';
@@ -45,7 +46,19 @@ export type HudData = {
   health: number;
   hunger: number;
   thirst: number;
-  shelter: { label: string; distance: number } | null;
+  shelter: {
+    label: string;
+    distance: number;
+    atHome: boolean;
+    stats: ShelterStats;
+    /** The next level, null at the top. */
+    next: ShelterLevel | null;
+    /** Scrap a repair would spend now, and what a full one takes. */
+    repair: { scrap: number; full: number };
+    scrap: number;
+    fuel: number;
+    version: number;
+  } | null;
   dead: boolean;
   respawnIn: number;
   weaponId: string;
@@ -77,6 +90,9 @@ const STATS_INTERVAL = 0.25;
 
 /** Below this a need (or health) is low enough to point at the key that fixes it. */
 const URGENT_RATIO = 0.35;
+
+/** What the shelter window can ask for. */
+export type ShelterAction = 'upgrade' | 'repair' | 'refuel';
 
 /** What the backpack window can ask the game to do with something. */
 export type ItemAction = 'use' | 'equip' | 'reload' | 'drop' | 'store' | 'take';
@@ -157,6 +173,10 @@ export const createHud = () => {
     pack: byId('pack-overlay'),
     packButton: byId('pack-button'),
     packClose: byId('pack-close'),
+    shelterWindow: byId('shelter-overlay'),
+    shelterName: byId('shelter-name'),
+    shelterBody: byId('shelter-body'),
+    shelterClose: byId('shelter-close'),
     stashSection: byId('stash-section'),
     stashList: byId('stash-list'),
     stashAway: byId('stash-away'),
@@ -371,6 +391,165 @@ export const createHud = () => {
     onItemAction(action, selected.id);
   });
 
+  // Shelter window: level, palisade, generator, and what the next level brings.
+  let onShelterAction: (action: ShelterAction) => void = () => {};
+  let shelterKey = '';
+
+  const meter = (value: number, max: number, tone: string): HTMLElement => {
+    const bar = document.createElement('div');
+    bar.className = `bar bar--meter bar--${tone}`;
+    const fill = document.createElement('i');
+    fill.style.width = `${Math.round((max > 0 ? value / max : 0) * 100)}%`;
+    bar.append(fill);
+    return bar;
+  };
+
+  const section = (title: string, iconName: string): HTMLElement => {
+    const block = document.createElement('section');
+    block.className = 'shelter-window__section';
+    const heading = document.createElement('h3');
+    heading.append(icon(iconName), document.createTextNode(title));
+    block.append(heading);
+    return block;
+  };
+
+  const shelterButton = (action: ShelterAction, label: string, disabled: boolean): HTMLButtonElement => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button';
+    button.dataset.action = action;
+    button.disabled = disabled;
+    button.textContent = label;
+    return button;
+  };
+
+  const line = (text: string, className = 'shelter-window__line'): HTMLElement => {
+    const p = document.createElement('p');
+    p.className = className;
+    p.textContent = text;
+    return p;
+  };
+
+  const perks = (level: { safeRadius: number; regen: number; needs: number }): string[] => [
+    `Sin infectados nuevos a ${level.safeRadius} m`,
+    `Te curas ×${level.regen} más rápido`,
+    `Hambre y sed ×${level.needs.toString().replace('.', ',')}`,
+  ];
+
+  const renderShelter = (data: HudData): void => {
+    const info = data.shelter;
+    if (!info) {
+      nodes.shelterWindow.hidden = true;
+      return;
+    }
+    const { stats } = info;
+    nodes.shelterName.textContent = info.label;
+    const parts: HTMLElement[] = [];
+
+    // Level, as pips.
+    const level = document.createElement('div');
+    level.className = 'shelter-window__level';
+    const pips = document.createElement('span');
+    pips.className = 'pips';
+    for (let i = 1; i <= 3; i += 1) {
+      const pip = document.createElement('i');
+      pip.className = i <= stats.level ? 'pip pip--on' : 'pip';
+      pips.append(pip);
+    }
+    const levelName = document.createElement('b');
+    levelName.textContent = `Nivel ${stats.level} · ${stats.name}`;
+    level.append(pips, levelName);
+    parts.push(level);
+
+    // The palisade.
+    const wall = section('Empalizada', 'shelter');
+    const wallState = document.createElement('div');
+    wallState.className = 'shelter-window__row';
+    wallState.append(meter(stats.barricade, stats.barricadeMax, stats.intact ? (stats.barricade / stats.barricadeMax > 0.35 ? 'good' : 'warn') : 'bad'));
+    const wallNumber = document.createElement('b');
+    wallNumber.textContent = `${Math.ceil(stats.barricade)}/${stats.barricadeMax}`;
+    wallState.append(wallNumber);
+    wall.append(wallState);
+    wall.append(line(stats.intact
+      ? 'Mientras aguante, los infectados no entran: golpean la empalizada.'
+      : '¡Rota! El refugio no te protege hasta que la repares.', stats.intact ? 'shelter-window__line' : 'shelter-window__line shelter-window__line--bad'));
+    const full = stats.barricade >= stats.barricadeMax;
+    wall.append(shelterButton(
+      'repair',
+      full ? 'Entera' : info.repair.scrap > 0 ? `Reparar (${info.repair.scrap} chatarra${info.repair.scrap < info.repair.full ? ', parcial' : ''})` : 'Reparar (sin chatarra)',
+      full || info.repair.scrap === 0,
+    ));
+    parts.push(wall);
+
+    // The generator, from level 3.
+    if (stats.generator) {
+      const generator = section('Generador', 'fuel');
+      const state = document.createElement('div');
+      state.className = 'shelter-window__row';
+      state.append(meter(stats.fuel, stats.fuelMax, stats.powered ? 'good' : 'bad'));
+      const minutes = document.createElement('b');
+      minutes.textContent = stats.powered ? `${Math.ceil(stats.fuel / 60)} min` : 'Parado';
+      state.append(minutes);
+      generator.append(state);
+      generator.append(line(stats.powered
+        ? 'En marcha: el refugio da todo lo del nivel 3.'
+        : 'Sin combustible funciona como el nivel 2.'));
+      generator.append(shelterButton('refuel', `Repostar (1 combustible · tienes ${info.fuel})`, info.fuel === 0 || stats.fuel > stats.fuelMax - 300));
+      parts.push(generator);
+    }
+
+    // What it gives now.
+    const now = section('Ahora te da', 'survive');
+    const list = document.createElement('ul');
+    list.className = 'shelter-window__perks';
+    const current = stats.intact ? perks(stats) : ['Nada mientras la empalizada esté rota'];
+    for (const text of [...current, 'Baúl sin límite', 'Reapareces aquí si caes']) {
+      const item = document.createElement('li');
+      item.textContent = text;
+      list.append(item);
+    }
+    now.append(list);
+    parts.push(now);
+
+    // The next level.
+    if (info.next) {
+      const next = section(`Mejorar a nivel ${stats.level + 1} · ${info.next.name}`, 'scrap');
+      const list2 = document.createElement('ul');
+      list2.className = 'shelter-window__perks shelter-window__perks--next';
+      for (const text of [...perks(info.next), `Empalizada de ${info.next.barricade}`, ...(info.next.generator ? ['Generador: gasta combustible'] : [])]) {
+        const item = document.createElement('li');
+        item.textContent = text;
+        list2.append(item);
+      }
+      next.append(list2);
+      const cost = [`${info.next.scrap} chatarra (tienes ${info.scrap})`];
+      if (info.next.fuel) cost.push(`${info.next.fuel} combustible (tienes ${info.fuel})`);
+      next.append(line(`Cuesta ${cost.join(' y ')}`));
+      next.append(shelterButton('upgrade', 'Mejorar', info.scrap < info.next.scrap || info.fuel < info.next.fuel));
+      parts.push(next);
+    } else {
+      parts.push(line('Tu refugio está al máximo.', 'shelter-window__line shelter-window__line--top'));
+    }
+
+    nodes.shelterBody.replaceChildren(...parts);
+  };
+
+  const setShelterOpen = (open: boolean): void => {
+    nodes.shelterWindow.hidden = !open;
+    shelterKey = '';
+    if (open && lastData) renderShelter(lastData);
+  };
+
+  nodes.shelterClose.addEventListener('click', () => setShelterOpen(false));
+  nodes.shelterWindow.addEventListener('click', (event) => {
+    if (event.target === nodes.shelterWindow) setShelterOpen(false);
+  });
+  nodes.shelterBody.addEventListener('click', (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-action]');
+    if (!button || button.disabled) return;
+    onShelterAction(button.dataset.action as ShelterAction);
+  });
+
   let log: { text: string, tone: string, until: number }[] = [];
   let logDirty = false;
   let packKey = '';
@@ -394,6 +573,22 @@ export const createHud = () => {
   };
 
   return {
+    /** Who handles what the shelter window asks for. */
+    onShelterAction: (handler: (action: ShelterAction) => void): void => {
+      onShelterAction = handler;
+    },
+
+    /**
+     * Opens or closes the shelter window (G at home). Only at home.
+     * @param [open] forces a state instead of toggling
+     */
+    toggleShelter: (open?: boolean): void => {
+      const wanted = open === undefined ? nodes.shelterWindow.hidden !== false : open;
+      setShelterOpen(wanted && Boolean(lastData?.shelter?.atHome));
+    },
+
+    isShelterOpen: (): boolean => nodes.shelterWindow.hidden === false,
+
     /** Who handles what the backpack window asks for. */
     onItemAction: (handler: (action: ItemAction, id: string) => void): void => {
       onItemAction = handler;
@@ -495,19 +690,35 @@ export const createHud = () => {
         );
       }
 
+      const homeInfo = data.shelter;
+      const wallRatio = homeInfo ? homeInfo.stats.barricade / homeInfo.stats.barricadeMax : 1;
+      const where = homeInfo ? (homeInfo.atHome ? 'En tu refugio' : `Refugio a ${Math.round(homeInfo.distance)} m`) : 'Sin refugio';
       setText(
         nodes.shelter,
-        data.shelter
-          ? data.shelter.distance < 10
-            ? 'En tu refugio'
-            : `Refugio a ${Math.round(data.shelter.distance)} m`
-          : 'Sin refugio',
+        !homeInfo
+          ? where
+          : !homeInfo.stats.intact
+            ? `${where} · ¡empalizada rota!`
+            : wallRatio < 1
+              ? `${where} · empalizada ${Math.round(wallRatio * 100)}%`
+              : where,
       );
+      write(nodes.shelterChip, 'className', `shelter-chip${homeInfo && !homeInfo.stats.intact ? ' shelter-chip--bad' : ''}`);
+      if (nodes.shelterWindow.hidden === false) {
+        if (!homeInfo?.atHome) setShelterOpen(false);
+        else {
+          const nextShelter = `${homeInfo.version}|${homeInfo.scrap}|${homeInfo.fuel}`;
+          if (nextShelter !== shelterKey) {
+            shelterKey = nextShelter;
+            renderShelter(data);
+          }
+        }
+      }
       write(
         nodes.shelterChip,
         'title',
         data.shelter
-          ? data.shelter.label
+          ? `${data.shelter.label} · nivel ${data.shelter.stats.level}${data.shelter.atHome ? ' · G para abrirlo' : ''}`
           : `Vacía un edificio registrándolo y pulsa G junto a él (${SHELTER.SCRAP_COST} chatarra)`,
       );
 

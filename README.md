@@ -70,7 +70,10 @@ Apareces en una calle de Torrelavega con las manos vacías.
   vida, y sin comer ni beber no te recuperas: come (`C`) y bebe (`B`) lo que encuentres.
 - **Un refugio**: un edificio que ya hayas registrado se puede fortificar con chatarra
   (`G`). Allí te recuperas antes, los infectados no aparecen cerca y es donde vuelves si
-  caes.
+  caes. Se mejora hasta el nivel 3 (el último con un generador que gasta combustible), y
+  una **empalizada** lo rodea: mientras aguanta, los infectados no entran y la golpean a
+  ella; si se rompe, el refugio deja de protegerte hasta que la repares. `G` en el refugio
+  abre su ventana.
 - **La mochila funciona como en Resident Evil 2/3:** 8 huecos para empezar, ampliables
   con riñoneras hasta 20. Un montón de un objeto ocupa uno (4 latas, 30 balas...) y las
   armas también: la escopeta y el rifle, dos. Lo que no te cabe se queda en el edificio,

@@ -555,6 +555,130 @@ kbd {
   color: var(--ui-home);
 }
 
+.shelter-chip--bad {
+  border-color: rgba(198, 72, 58, 0.7);
+  color: #e0a097;
+}
+
+.shelter-chip--bad .icon {
+  color: var(--ui-danger);
+}
+
+/* ------------------------------------------------------- shelter window */
+
+.shelter-window {
+  width: min(460px, 100%);
+}
+
+.shelter-window__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shelter-window__level {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.pips {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.pip {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--ui-border);
+  background: rgba(214, 206, 185, 0.06);
+}
+
+.pip--on {
+  background: var(--ui-home);
+  border-color: var(--ui-home);
+}
+
+.shelter-window__section {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  background: rgba(214, 206, 185, 0.04);
+}
+
+.shelter-window__section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--ui-accent);
+}
+
+.shelter-window__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shelter-window__row .bar {
+  flex: 1;
+  margin: 0;
+}
+
+.bar--meter {
+  height: 8px;
+}
+
+.bar--good i {
+  background: var(--ui-good);
+}
+
+.bar--warn i {
+  background: var(--ui-accent);
+}
+
+.bar--bad i {
+  background: var(--ui-danger);
+}
+
+.shelter-window__line {
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.shelter-window__line--bad {
+  color: #e0a097;
+}
+
+.shelter-window__line--top {
+  color: var(--ui-home);
+}
+
+.shelter-window__perks {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--ui-text);
+}
+
+.shelter-window__perks--next {
+  color: var(--ui-muted);
+}
+
+.shelter-window .button {
+  margin: 4px 0 0;
+  padding: 5px 14px;
+}
+
+.shelter-window .button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* The button that opens the backpack, like any game's bag icon. */
 .pack-button {
   display: flex;
