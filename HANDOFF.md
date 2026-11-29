@@ -41,6 +41,11 @@ unidades quedan (la tecla parpadea si el valor está bajo y tienes con qué); ab
 centro el aviso de lo que puedes hacer aquí (con la tecla dibujada) y la barra de armas
 con su número; abajo a la derecha la mochila y el refugio; arriba a la derecha el minimapa
 con su leyenda y la atribución. Lo técnico no se ve hasta `F3`.
+**Iconos**: de [game-icons.net](https://game-icons.net) (CC BY 3.0, hay que citarlos: van
+en la hoja `F1` y en el README). El paquete `@iconify-json/game-icons` trae más de 4.000;
+`npm run icons` (`tools/build-icons.ts`) copia solo los que usa el HUD a
+`src/ui/game-icons.ts` (~19 KB). Para añadir uno, se elige en game-icons.net, se añade a
+`PICKS` y se vuelve a ejecutar. En el HTML se piden con `<i data-icon="nombre">`.
 
 **Necesita aceleración por hardware en el navegador.** Sin ella, WebGL se dibuja con el
 procesador (SwiftShader, WARP) y el juego cae por debajo de 30 fps hasta en una RTX 3070

@@ -454,17 +454,19 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
         const emptied = looting.isEmptied(candidate.meta.id);
         const scrap = inventory.countOf('scrap');
         prompt = shelter.isShelter(candidate.meta.id)
-          ? { key: null, text: 'Tu refugio: aquí te recuperas antes', blocked: false }
+          ? { key: null, icon: 'shelter', text: 'Tu refugio: aquí te recuperas antes', blocked: false }
           : emptied
             ? scrap >= SHELTER.SCRAP_COST
-              ? { key: 'G', text: `Fortificar como refugio (${SHELTER.SCRAP_COST} chatarra)`, blocked: false }
+              ? { key: 'G', icon: 'shelter', text: `Fortificar como refugio (${SHELTER.SCRAP_COST} chatarra)`, blocked: false }
               : {
                   key: null,
+                  icon: 'scrap',
                   text: `Vacío. Con ${SHELTER.SCRAP_COST} chatarra podrías fortificarlo (tienes ${scrap})`,
                   blocked: true,
                 }
             : {
                 key: 'F',
+                icon: 'search',
                 text: `Mantén para registrar este edificio (${lootDurationOf(candidate.meta, LOOT).toFixed(0)} s)`,
                 blocked: false,
               };
