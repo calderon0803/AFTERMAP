@@ -47,8 +47,6 @@ const FALL_LIMIT = -30;
 /** Meters under the ground at which a player is considered fallen through it. */
 const FALL_BELOW_GROUND = 3;
 const BANDAGE_HEAL = 32;
-/** The shield covers blows within this angle of where the player faces (radians). */
-const ARMOR_FRONT_ANGLE = (70 * Math.PI) / 180;
 /** Repairing armour at the shelter: durability per piece of scrap. */
 const ARMOR_REPAIR_POINTS = 40;
 /** Seconds between the camera-to-player occlusion tests. */
@@ -151,6 +149,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
   const startReload = (): void => {
     if (player.isDead() || reloading) return;
     const id = inventory.equippedId();
+    if (!id) return say('No llevas ningún arma', 'bad');
     const weapon = WEAPONS[id];
     if (!weapon.ammo) return say(`${weapon.name}: no hay nada que recargar`);
     if (!inventory.canReload(id)) {
@@ -420,11 +419,20 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
    * Swings or shoots whatever is equipped.
    */
   const attack = (position: THREE.Vector3) => {
-    const weapon = inventory.equipped();
+    const id = inventory.equippedId();
+    if (!id) {
+      // Empty-handed there is nothing to hit with: the only way out is to run.
+      player.registerAttack(0.5);
+      if (clock >= nextEmptyWarning) {
+        nextEmptyWarning = clock + 1.5;
+        say('No llevas ningún arma: registra edificios para encontrar una', 'bad');
+      }
+      return;
+    }
+    const weapon = WEAPONS[id];
 
     if (weapon.ammo) {
       if (reloading) return;
-      const id = inventory.equippedId();
       const needed = weapon.perShot ?? 1;
       if (!inventory.fire(id, needed)) {
         player.registerAttack(0.35);
@@ -562,10 +570,18 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
         drainMultiplier: bonus ? bonus.needs : 1,
       });
       for (const warning of state.warnings) say(warning, 'bad');
-      player.setRegenFactor(state.canRegenerate ? (bonus ? bonus.regen : 1) : 0);
-      if (state.damage > 0 && player.takeDamage(state.damage)) {
-        looting.cancel();
-        say(needs.thirst() <= 0 ? 'Caes deshidratado' : 'Caes de inanición', 'bad');
+      // Health never comes back on its own: only resting at the shelter, fed and watered.
+      player.setRegenFactor(bonus && state.canRegenerate ? bonus.regen : 0);
+      if (state.damage > 0) {
+        const thirsty = needs.thirst() <= 0;
+        const hungry = needs.hunger() <= 0;
+        if (player.takeDamage(state.damage)) {
+          looting.cancel();
+          say(thirsty ? 'Caes deshidratado' : 'Caes de inanición', 'bad');
+        } else {
+          // Like poison in Pokémon: every bite is announced.
+          say(thirsty && hungry ? 'El hambre y la sed te consumen' : thirsty ? 'La sed te consume' : 'El hambre te consume', 'bad');
+        }
       }
     }
 
@@ -587,13 +603,8 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
           },
         }
       : null;
-    horde.fixedUpdate(step, position, (damage, from) => {
-      // Through the armour: the shield only stops blows from the front, and
-      // is slung on the back with a two-handed gun.
-      const facing = player.facing();
-      const toZombie = Math.atan2(from.x - position.x, from.z - position.z);
-      const front = Math.abs(Math.atan2(Math.sin(toZombie - facing), Math.cos(toZombie - facing))) < ARMOR_FRONT_ANGLE;
-      const hit = inventory.absorb(damage, { front, twoHanded: inventory.equipped().size >= 2 });
+    horde.fixedUpdate(step, position, (damage) => {
+      const hit = inventory.absorb(damage);
       for (const id of hit.broken) say(`Se te ha roto: ${displayNameOf(id).toLowerCase()}`, 'bad');
       const fatal = player.takeDamage(hit.damage);
       if (fatal) {
@@ -616,13 +627,12 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
 
   let gearKey = '';
   const render = (alpha: number, dt: number): void => {
-    // The avatar wears what the inventory says, shield up unless a long gun is in hand.
+    // The avatar wears what the inventory says.
     const wornNow = inventory.worn();
-    const shieldUp = inventory.equipped().size < 2;
-    const nextGear = `${wornNow.head?.id}|${wornNow.torso?.id}|${wornNow.shield?.id}|${shieldUp}`;
+    const nextGear = `${wornNow.head?.id}|${wornNow.torso?.id}`;
     if (nextGear !== gearKey) {
       gearKey = nextGear;
-      player.setGear({ head: wornNow.head?.id, torso: wornNow.torso?.id, shield: wornNow.shield?.id, shieldUp });
+      player.setGear({ head: wornNow.head?.id, torso: wornNow.torso?.id });
     }
     shelterVisual.update(dt, shelter.current(), shelter.stats());
     player.render(alpha, dt);
@@ -751,7 +761,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       backpack: inventory.capacity(),
       pack: inventory.entries(),
       worn: inventory.worn(),
-      protection: inventory.protection(inventory.equipped().size >= 2),
+      protection: inventory.protection(),
       armorRepairPoints: ARMOR_REPAIR_POINTS,
       magazines: inventory.magazines(),
       reload: reloading ? { id: reloading.id, progress: 1 - Math.max(0, reloading.until - clock) / reloading.total } : null,

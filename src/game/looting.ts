@@ -16,7 +16,7 @@ import type { ChunkManager } from '../world/chunk-manager.ts';
 import type { Inventory } from './inventory.ts';
 import type { BuildingMeta } from '../shared/types.ts';
 import { BACKPACK, LOOT } from '../config/game.config.ts';
-import { ARMOR, displayNameOf, lootDurationOf, rollLoot, WEAPONS } from './items.ts';
+import { ARMOR, displayNameOf, isKnownId, lootDurationOf, rollLoot, WEAPONS } from './items.ts';
 
 /**
  * @param owned weapons the player already has somewhere (backpack or chest):
@@ -98,7 +98,12 @@ export const createLooting = ({ chunkManager, inventory, owned = () => false, ra
 
       const building = active.meta;
       const pickup = active.pickup;
-      const offered = (pickup ? (leftovers.get(building.id) ?? []) : rollLoot(building, random)).filter(
+      const rolled = pickup ? (leftovers.get(building.id) ?? []) : rollLoot(building, random);
+      // The guaranteed basic weapon goes first, so it gets the backpack room.
+      if (!pickup && searched + 1 === LOOT.GUARANTEED_WEAPON_SEARCH && !rolled.some((entry) => entry.id === LOOT.GUARANTEED_WEAPON)) {
+        rolled.unshift({ id: LOOT.GUARANTEED_WEAPON, count: 1 });
+      }
+      const offered = rolled.filter(
         (entry) => !(WEAPONS[entry.id] || ARMOR[entry.id]) || !owned(entry.id),
       );
       const found: { id: string; count: number }[] = [];
@@ -139,7 +144,7 @@ export const createLooting = ({ chunkManager, inventory, owned = () => false, ra
       leftovers.clear();
       for (const [building, entries] of data.leftovers ?? []) {
         if (typeof building !== 'string' || !Array.isArray(entries)) continue;
-        const valid = entries.filter((entry) => typeof entry?.id === 'string' && Number.isFinite(entry.count) && entry.count > 0);
+        const valid = entries.filter((entry) => typeof entry?.id === 'string' && isKnownId(entry.id) && Number.isFinite(entry.count) && entry.count > 0);
         if (valid.length > 0) leftovers.set(building, valid.map((entry) => ({ id: entry.id, count: Math.floor(entry.count) })));
       }
       searched = typeof data.searched === 'number' && Number.isFinite(data.searched) ? data.searched : emptied.size;

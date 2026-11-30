@@ -73,7 +73,11 @@ export const AVATAR = {
 /** Survival state. */
 export const SURVIVAL = {
   MAX_HEALTH: 100,
-  /** Health regained per second once nothing has hurt the player for a while. */
+  /**
+   * Health regained per second while resting at the shelter (times its level's
+   * `regen`), once nothing has hurt the player for REGEN_DELAY seconds. Out in
+   * the open health never comes back by itself: only bandages restore it.
+   */
   REGEN_PER_SECOND: 1.2,
   REGEN_DELAY: 9,
   RESPAWN_DELAY: 3,
@@ -88,9 +92,14 @@ export const NEEDS = {
   THIRST_PER_SECOND: 100 / (12 * 60),
   /** Running burns through both faster. */
   RUN_MULTIPLIER: 1.6,
-  /** Health lost per second for each need that is at zero. */
-  EMPTY_DAMAGE_PER_SECOND: 1.2,
-  /** Health only regenerates while both needs are above this. */
+  /**
+   * An empty need hurts like poison in Pokémon: a fixed bite of 1/16 of full
+   * health on a slow beat, not a steady bleed. Each empty need bites once per
+   * POISON_INTERVAL seconds: one alone takes 4 minutes to kill, both 2.
+   */
+  POISON_DAMAGE: SURVIVAL.MAX_HEALTH / 16,
+  POISON_INTERVAL: 15,
+  /** Resting at the shelter only heals while both needs are above this. */
   REGEN_THRESHOLD: 25,
   /** First warning in the log. */
   WARN_AT: 25,
@@ -232,6 +241,12 @@ export const LOOT = {
   MAX_SECONDS: 75,
   /** Moving cancels the search. */
   CANCEL_SPEED: 0.6,
+  /**
+   * The player starts with no weapon, so the Nth building searched always
+   * holds a basic one (unless the player already owns it).
+   */
+  GUARANTEED_WEAPON_SEARCH: 3,
+  GUARANTEED_WEAPON: 'crowbar',
 };
 
 /** Weapons and melee. */

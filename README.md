@@ -64,12 +64,14 @@ Apareces en una calle de Torrelavega con las manos vacías.
   disparar mucho, y registrar un edificio también. Cada uno lleva encima su barra de vida.
 - **El minimapa** muestra calles, parques, agua y edificios a tu alrededor, con los
   infectados en rojo y tu refugio en verde.
-- **Las armas** van de los puños a un rifle, pasando por la palanca, la pistola y la
-  escopeta. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
-- **El hambre y la sed** bajan con el tiempo, más rápido si corres. A cero te quitan
-  vida, y sin comer ni beber no te recuperas: come (`C`) y bebe (`B`) lo que encuentres.
+- **Las armas**: empiezas **sin ninguna**, y hasta encontrar una solo puedes huir. El
+  tercer edificio que registres trae siempre una palanca; luego hay pistola, escopeta y
+  rifle. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
+- **El hambre y la sed** bajan con el tiempo, más rápido si corres. A cero te van
+  quitando vida a mordiscos, como el veneno en Pokémon: come (`C`) y bebe (`B`) lo que
+  encuentres. La salud no se regenera sola: fuera del refugio solo curan las vendas (`H`).
 - **Un refugio**: un edificio que ya hayas registrado se puede fortificar con chatarra
-  (`G`). Allí te recuperas antes, los infectados no aparecen cerca y es donde vuelves si
+  (`G`). Es el único sitio donde la salud vuelve sola, los infectados no aparecen cerca y es donde vuelves si
   caes. Se mejora hasta el nivel 3 (el último con un generador que gasta combustible), y
   una **empalizada** lo rodea: mientras aguanta, los infectados no entran y la golpean a
   ella; si se rompe, el refugio deja de protegerte hasta que la repares. `G` en el refugio

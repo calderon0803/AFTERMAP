@@ -3,7 +3,9 @@
  *
  * Plain state with no rendering, like the inventory: the game ticks it, the HUD
  * reads it, and a server could own it unchanged. Both values run from 0 to
- * NEEDS.MAX, where MAX is sated; at zero they start costing health.
+ * NEEDS.MAX, where MAX is sated; at zero they bite into health like poison in
+ * Pokémon: a small fixed chunk on a slow beat (NEEDS.POISON_DAMAGE every
+ * NEEDS.POISON_INTERVAL seconds), not a steady bleed.
  */
 
 import { NEEDS } from '../config/game.config.ts';
@@ -13,6 +15,8 @@ export type NeedsSnapshot = { hunger: number, thirst: number };
 export const createNeeds = () => {
   let hunger = NEEDS.MAX;
   let thirst = NEEDS.MAX;
+  /** Seconds since the last poison bite, while a need is at zero. */
+  let poisonClock = 0;
   // Each warning fires once per dip below its threshold, not every tick.
   const warned = { hunger: false, thirst: false, hungerEmpty: false, thirstEmpty: false };
 
@@ -47,9 +51,20 @@ export const createNeeds = () => {
       checkWarnings('hunger', hunger, warnings);
       checkWarnings('thirst', thirst, warnings);
 
+      // One fixed bite per empty need, once per POISON_INTERVAL.
       const emptyNeeds = (hunger <= 0 ? 1 : 0) + (thirst <= 0 ? 1 : 0);
+      let damage = 0;
+      if (emptyNeeds === 0) {
+        poisonClock = 0;
+      } else {
+        poisonClock += step;
+        if (poisonClock >= NEEDS.POISON_INTERVAL) {
+          poisonClock -= NEEDS.POISON_INTERVAL;
+          damage = emptyNeeds * NEEDS.POISON_DAMAGE;
+        }
+      }
       return {
-        damage: emptyNeeds * NEEDS.EMPTY_DAMAGE_PER_SECOND * step,
+        damage,
         canRegenerate: hunger > NEEDS.REGEN_THRESHOLD && thirst > NEEDS.REGEN_THRESHOLD,
         warnings,
       };
@@ -73,6 +88,7 @@ export const createNeeds = () => {
     recover: () => {
       hunger = Math.max(hunger, NEEDS.RESPAWN_LEVEL);
       thirst = Math.max(thirst, NEEDS.RESPAWN_LEVEL);
+      poisonClock = 0;
     },
 
     /** @returns */

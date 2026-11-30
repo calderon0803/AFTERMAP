@@ -77,15 +77,14 @@ const crewmateParts = (colors: CrewmateColors, detail: number = 1): { name: stri
 /**
  * Articulated crewmate, for the player.
  */
-/** Armour shown on the player: what is worn in each place (item ids), and whether the shield is up. */
-export type CrewmateGear = { head?: string; torso?: string; shield?: string; shieldUp?: boolean };
+/** Armour shown on the player: what is worn in each place (item ids). */
+export type CrewmateGear = { head?: string; torso?: string };
 
 /** Colour of each piece of armour on the avatar. */
 const GEAR_COLORS: Record<string, number> = {
   helmet: 0x2b2d31,
   jacket: 0x5a3b26,
   vest: 0x3f4a35,
-  shield: 0x6f8794,
 };
 
 export const createCrewmate = (colors: CrewmateColors): { group: THREE.Group, bodyGeometry: THREE.BufferGeometry, update: (dt: number, speed: number) => void, setGear: (gear: CrewmateGear) => void, dispose: () => void } => {
@@ -139,7 +138,6 @@ export const createCrewmate = (colors: CrewmateColors): { group: THREE.Group, bo
     // A band round the middle: thin for a jacket, thick for a vest.
     jacket: new THREE.CylinderGeometry(BODY_RADIUS * 1.04, BODY_RADIUS * 1.04, BODY_LENGTH * 0.95, 16, 1, true),
     vest: new THREE.CylinderGeometry(BODY_RADIUS * 1.12, BODY_RADIUS * 1.12, BODY_LENGTH * 1.05, 16),
-    shield: new THREE.BoxGeometry(0.62, 0.95, 0.06),
   };
   const helmet = new THREE.Mesh(gearGeometries.helmet, gearMaterial('helmet'));
   helmet.position.set(0, BODY_LENGTH / 2 + 0.02, 0);
@@ -147,26 +145,12 @@ export const createCrewmate = (colors: CrewmateColors): { group: THREE.Group, bo
   const torso = new THREE.Mesh(gearGeometries.vest, gearMaterial('vest'));
   torso.position.set(0, -0.05, 0);
   torso.scale.set(1, 1, 0.86);
-  const shield = new THREE.Mesh(gearGeometries.shield, gearMaterial('shield'));
-  for (const piece of [helmet, torso, shield]) {
+  for (const piece of [helmet, torso]) {
     piece.visible = false;
     piece.castShadow = true;
     piece.renderOrder = 1000;
   }
   meshes.body.add(helmet, torso);
-  // The shield is carried, not worn: on the arm, in front when raised.
-  group.add(shield);
-  const placeShield = (up: boolean): void => {
-    if (up) {
-      shield.position.set(-0.28, BODY_CENTRE_Y - 0.05, 0.42);
-      shield.rotation.set(0, 0.25, 0);
-    } else {
-      // Slung on the back with a two-handed gun.
-      shield.position.set(0, BODY_CENTRE_Y + 0.02, -0.5);
-      shield.rotation.set(0.1, 0, 0);
-    }
-  };
-  placeShield(true);
 
   let phase = 0;
   const restLegY = LEG_HEIGHT / 2;
@@ -204,8 +188,6 @@ export const createCrewmate = (colors: CrewmateColors): { group: THREE.Group, bo
         torso.geometry = gear.torso === 'jacket' ? gearGeometries.jacket : gearGeometries.vest;
         torso.material = gearMaterial(gear.torso);
       }
-      shield.visible = Boolean(gear.shield);
-      placeShield(gear.shieldUp !== false);
     },
 
     dispose: () => {

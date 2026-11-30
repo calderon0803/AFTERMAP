@@ -14,7 +14,7 @@ export type SaveData = {
     armor?: [string, number][];
     worn?: { id: string; durability: number }[];
     extraSlots?: number;
-    equipped?: string;
+    equipped?: string | null;
   };
   /** The shelter's chest. */
   stash?: { id: string; count: number; loaded?: number; durability?: number }[];

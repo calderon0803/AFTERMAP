@@ -7,7 +7,7 @@
  */
 
 import type { Inventory, Stored } from './inventory.ts';
-import { ARMOR, WEAPONS } from './items.ts';
+import { ARMOR, isKnownId, WEAPONS } from './items.ts';
 
 export const createStash = () => {
   /** id -> what is stored; an item's counts add up, a weapon is there once. */
@@ -53,7 +53,7 @@ export const createStash = () => {
     restore: (data: Stored[] | undefined) => {
       contents.clear();
       for (const entry of data ?? []) {
-        if (typeof entry?.id !== 'string' || !Number.isFinite(entry.count) || entry.count <= 0) continue;
+        if (typeof entry?.id !== 'string' || !isKnownId(entry.id) || !Number.isFinite(entry.count) || entry.count <= 0) continue;
         const loaded = Number.isFinite(entry.loaded) ? Math.max(0, Math.floor(entry.loaded as number)) : undefined;
         const durability = Number.isFinite(entry.durability) ? Math.max(1, entry.durability as number) : undefined;
         contents.set(entry.id, {
