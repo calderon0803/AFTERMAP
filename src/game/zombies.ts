@@ -204,7 +204,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
      * One simulation tick.
      * @param step seconds
      */
-    fixedUpdate: (step: number, playerPosition: THREE.Vector3, onPlayerHit: (damage: number) => void, barrier: Barrier | null = null) => {
+    fixedUpdate: (step: number, playerPosition: THREE.Vector3, onPlayerHit: (damage: number, from: { x: number; z: number }) => void, barrier: Barrier | null = null) => {
       clock += step;
       wall = barrier;
 
@@ -286,7 +286,7 @@ export const createZombieHorde = ({ scene, physics, chunkManager, random = Math.
           zombie.facing = Math.atan2(dx / distance, dz / distance);
           if (clock >= zombie.nextAttack) {
             zombie.nextAttack = clock + ZOMBIES.ATTACK_INTERVAL;
-            onPlayerHit(ZOMBIES.ATTACK_DAMAGE);
+            onPlayerHit(ZOMBIES.ATTACK_DAMAGE, zombie);
           }
         }
       }

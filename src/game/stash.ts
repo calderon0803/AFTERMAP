@@ -7,7 +7,7 @@
  */
 
 import type { Inventory, Stored } from './inventory.ts';
-import { WEAPONS } from './items.ts';
+import { ARMOR, WEAPONS } from './items.ts';
 
 export const createStash = () => {
   /** id -> what is stored; an item's counts add up, a weapon is there once. */
@@ -26,7 +26,7 @@ export const createStash = () => {
       const taken = inventory.extract(id);
       if (!taken) return null;
       const already = contents.get(id);
-      contents.set(id, already && !WEAPONS[id] ? { id, count: already.count + taken.count } : taken);
+      contents.set(id, already && !WEAPONS[id] && !ARMOR[id] ? { id, count: already.count + taken.count } : taken);
       version += 1;
       return taken;
     },
@@ -38,7 +38,7 @@ export const createStash = () => {
     take: (inventory: Inventory, id: string): number => {
       const stored = contents.get(id);
       if (!stored) return 0;
-      const moved = inventory.add(id, stored.count, stored.loaded);
+      const moved = inventory.add(id, stored.count, stored.durability ?? stored.loaded);
       if (moved <= 0) return 0;
       if (moved >= stored.count) contents.delete(id);
       else contents.set(id, { ...stored, count: stored.count - moved });
@@ -55,7 +55,13 @@ export const createStash = () => {
       for (const entry of data ?? []) {
         if (typeof entry?.id !== 'string' || !Number.isFinite(entry.count) || entry.count <= 0) continue;
         const loaded = Number.isFinite(entry.loaded) ? Math.max(0, Math.floor(entry.loaded as number)) : undefined;
-        contents.set(entry.id, loaded === undefined ? { id: entry.id, count: Math.floor(entry.count) } : { id: entry.id, count: Math.floor(entry.count), loaded });
+        const durability = Number.isFinite(entry.durability) ? Math.max(1, entry.durability as number) : undefined;
+        contents.set(entry.id, {
+          id: entry.id,
+          count: Math.floor(entry.count),
+          ...(loaded === undefined ? {} : { loaded }),
+          ...(durability === undefined ? {} : { durability }),
+        });
       }
       version += 1;
     },

@@ -355,6 +355,14 @@ así que sigue vacío aunque el chunk se descargue y vuelva.
   confirmación; las balas de un arma tirada vuelven a la mochila si caben). Los textos de
   cada objeto están en `ITEMS` (`items.ts`).
 
+**Equipo** (`ARMOR` en `items.ts`, `inventory.ts`, `avatar.ts`). Casco de moto (cabeza,
+20 %), chaqueta de cuero (torso, 15 %), chaleco antibalas (torso, 35 %, 2 huecos) y escudo
+antidisturbios (60 % de los golpes de frente, ±70°; no sirve con escopeta o rifle). Cada
+pieza es única, se desgasta lo que absorbe y se rompe a cero; se repara en el refugio con
+chatarra (40 de aguante por pieza). Puesta no ocupa hueco; al cogerla se pone sola si su
+sitio está libre. Se ve en el personaje y en la ventana de la mochila («Equipo»), y los
+vitales muestran la protección total.
+
 **Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
 disparan de su cargador. El ataque resuelve por cono, sin proyectiles.
 

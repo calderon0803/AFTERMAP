@@ -59,6 +59,7 @@
         <div class="vital vital--health">
           <div class="vital__head"><i data-icon="health" class="icon--health"></i><span>Salud</span><b id="vital-health">100</b></div>
           <div class="bar bar--health"><i id="vital-health-bar"></i></div>
+          <div class="vital__armor" id="vital-armor" title="Lo que para tu equipo de cada golpe"><i data-icon="armor"></i><span id="armor-text">Sin protección</span></div>
           <div class="vital__action" id="action-bandage" title="Vendas"><kbd>H</kbd><i data-icon="bandage"></i>vendarte<b id="count-bandage">0</b></div>
         </div>
         <div class="vital">
@@ -101,6 +102,9 @@
           </header>
           <div class="pack__body">
             <div class="pack__main">
+              <h3 class="pack__sub pack__sub--first"><i data-icon="armor"></i>Equipo <small>puesto no ocupa hueco</small></h3>
+              <div id="gear-list" class="gear"></div>
+              <h3 class="pack__sub"><i data-icon="backpack"></i>Mochila</h3>
               <div id="inventory-list" class="inventory"></div>
               <div id="stash-section" hidden>
                 <h3 class="pack__sub"><i data-icon="stash"></i>Baúl del refugio <small>sin límite</small></h3>

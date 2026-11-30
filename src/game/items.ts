@@ -19,7 +19,39 @@ export const ITEMS: Record<string, Item> = {
   fuel: { name: 'Combustible', short: 'CMB', description: 'Todavía no tiene uso. Ocupa sitio.' },
   ammo: { name: 'Munición', short: 'MUN', description: 'Para recargar la pistola, la escopeta (2 por disparo) y el rifle (R).' },
   pouch: { name: 'Riñonera', short: 'RIÑ', description: 'Amplía la mochila 2 huecos. Se pone al cogerla.' },
+  helmet: { name: 'Casco de moto', short: 'CAS', description: 'Protege la cabeza: quita un 20 % del daño.' },
+  jacket: { name: 'Chaqueta de cuero', short: 'CHQ', description: 'Algo de protección para el torso: quita un 15 % del daño.' },
+  vest: { name: 'Chaleco antibalas', short: 'CHL', description: 'Protege el torso: quita un 35 % del daño. Pesa: ocupa 2 huecos en la mochila.' },
+  shield: {
+    name: 'Escudo antidisturbios',
+    short: 'ESC',
+    description: 'Para el 60 % de los golpes que te llegan de frente. Con escopeta o rifle, que van a dos manos, no sirve.',
+  },
 };
+
+/** Where a piece of armour is worn. */
+export type ArmorSlot = 'head' | 'torso' | 'shield';
+
+/**
+ * Armour. Each piece is unique (like a weapon) and wears out: it soaks up
+ * `protection` of every blow it covers, losing that much durability, and
+ * breaks at zero. Worn, it takes no backpack slot; carried, it takes `size`.
+ */
+export type Armor = { slot: ArmorSlot; protection: number; durability: number; size: number };
+
+export const ARMOR: Record<string, Armor> = {
+  helmet: { slot: 'head', protection: 0.2, durability: 120, size: 1 },
+  jacket: { slot: 'torso', protection: 0.15, durability: 100, size: 1 },
+  vest: { slot: 'torso', protection: 0.35, durability: 200, size: 2 },
+  shield: { slot: 'shield', protection: 0.6, durability: 250, size: 2 },
+};
+
+/** The equipment strip, in order, with the name of each place. */
+export const ARMOR_SLOTS: { id: ArmorSlot; name: string; icon: string }[] = [
+  { id: 'head', name: 'Cabeza', icon: 'helmet' },
+  { id: 'torso', name: 'Torso', icon: 'vest' },
+  { id: 'shield', name: 'Escudo', icon: 'shield' },
+];
 
 /**
  * Weapons. `ammo` names the item a shot consumes, or null for melee.
@@ -98,6 +130,8 @@ const LOOT_TABLES: Record<string, { id: string, weight: number, min: number, max
     { id: 'ammo', weight: 8, min: 2, max: 6 },
     { id: 'crowbar', weight: 2, min: 1, max: 1 },
     { id: 'pouch', weight: 2, min: 1, max: 1 },
+    { id: 'jacket', weight: 3, min: 1, max: 1 },
+    { id: 'helmet', weight: 2, min: 1, max: 1 },
   ],
   commercial: [
     { id: 'food', weight: 30, min: 2, max: 5 },
@@ -108,6 +142,8 @@ const LOOT_TABLES: Record<string, { id: string, weight: number, min: number, max
     { id: 'pistol', weight: 4, min: 1, max: 1 },
     { id: 'shotgun', weight: 2, min: 1, max: 1 },
     { id: 'pouch', weight: 3, min: 1, max: 1 },
+    { id: 'jacket', weight: 3, min: 1, max: 1 },
+    { id: 'helmet', weight: 2, min: 1, max: 1 },
   ],
   industrial: [
     { id: 'scrap', weight: 34, min: 2, max: 6 },
@@ -117,6 +153,7 @@ const LOOT_TABLES: Record<string, { id: string, weight: number, min: number, max
     { id: 'food', weight: 8, min: 1, max: 2 },
     { id: 'rifle', weight: 3, min: 1, max: 1 },
     { id: 'shotgun', weight: 3, min: 1, max: 1 },
+    { id: 'helmet', weight: 4, min: 1, max: 1 },
   ],
   civic: [
     { id: 'bandage', weight: 32, min: 2, max: 5 },
@@ -126,6 +163,9 @@ const LOOT_TABLES: Record<string, { id: string, weight: number, min: number, max
     { id: 'rifle', weight: 6, min: 1, max: 1 },
     { id: 'pistol', weight: 6, min: 1, max: 1 },
     { id: 'pouch', weight: 4, min: 1, max: 1 },
+    { id: 'vest', weight: 4, min: 1, max: 1 },
+    { id: 'shield', weight: 3, min: 1, max: 1 },
+    { id: 'helmet', weight: 3, min: 1, max: 1 },
   ],
   other: [
     { id: 'scrap', weight: 36, min: 1, max: 3 },
@@ -163,8 +203,8 @@ export const rollLoot = (building: { kind: string, area: number, levels: number 
     let ticket = random() * total;
     const entry = table.find((candidate) => (ticket -= candidate.weight) <= 0) ?? table[0];
 
-    // A weapon is a one-off: finding the same rifle twice is just noise.
-    if (WEAPONS[entry.id] && bag.has(entry.id)) continue;
+    // Weapons and armour are one-offs: finding the same rifle twice is just noise.
+    if ((WEAPONS[entry.id] || ARMOR[entry.id]) && bag.has(entry.id)) continue;
 
     const count = entry.min + Math.floor(random() * (entry.max - entry.min + 1));
     bag.set(entry.id, (bag.get(entry.id) ?? 0) + count);

@@ -39,6 +39,12 @@ const PICKS: Record<string, string> = {
   pouch: 'belt',
   stash: 'chest',
   reload: 'reload-gun-barrel',
+  // Armour
+  helmet: 'full-motorcycle-helmet',
+  jacket: 'leather-vest',
+  vest: 'kevlar-vest',
+  shield: 'riot-shield',
+  armor: 'checked-shield',
   // Controls sheet
   move: 'walking-boot',
   fight: 'crosshair',
