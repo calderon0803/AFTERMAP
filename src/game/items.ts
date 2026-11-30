@@ -12,7 +12,7 @@ import type { LOOT } from '../config/game.config.ts';
 export type Item = { name: string; short: string; description: string; use?: string };
 
 export const ITEMS: Record<string, Item> = {
-  food: { name: 'Comida', short: 'COM', description: 'Quita el hambre. Sin comer no recuperas salud.', use: 'C' },
+  food: { name: 'Comida', short: 'COM', description: 'Quita el hambre. Con el estómago vacío pierdes salud poco a poco.', use: 'C' },
   water: { name: 'Agua', short: 'AGU', description: 'Quita la sed. Correr da más sed.', use: 'B' },
   bandage: { name: 'Vendas', short: 'VEN', description: 'Cura 32 puntos de salud.', use: 'H' },
   scrap: { name: 'Chatarra', short: 'CHA', description: 'Con 5 fortificas un edificio vacío como refugio (G).' },
@@ -22,15 +22,10 @@ export const ITEMS: Record<string, Item> = {
   helmet: { name: 'Casco de moto', short: 'CAS', description: 'Protege la cabeza: quita un 20 % del daño.' },
   jacket: { name: 'Chaqueta de cuero', short: 'CHQ', description: 'Algo de protección para el torso: quita un 15 % del daño.' },
   vest: { name: 'Chaleco antibalas', short: 'CHL', description: 'Protege el torso: quita un 35 % del daño. Pesa: ocupa 2 huecos en la mochila.' },
-  shield: {
-    name: 'Escudo antidisturbios',
-    short: 'ESC',
-    description: 'Para el 60 % de los golpes que te llegan de frente. Con escopeta o rifle, que van a dos manos, no sirve.',
-  },
 };
 
 /** Where a piece of armour is worn. */
-export type ArmorSlot = 'head' | 'torso' | 'shield';
+export type ArmorSlot = 'head' | 'torso';
 
 /**
  * Armour. Each piece is unique (like a weapon) and wears out: it soaks up
@@ -43,14 +38,12 @@ export const ARMOR: Record<string, Armor> = {
   helmet: { slot: 'head', protection: 0.2, durability: 120, size: 1 },
   jacket: { slot: 'torso', protection: 0.15, durability: 100, size: 1 },
   vest: { slot: 'torso', protection: 0.35, durability: 200, size: 2 },
-  shield: { slot: 'shield', protection: 0.6, durability: 250, size: 2 },
 };
 
 /** The equipment strip, in order, with the name of each place. */
 export const ARMOR_SLOTS: { id: ArmorSlot; name: string; icon: string }[] = [
   { id: 'head', name: 'Cabeza', icon: 'helmet' },
   { id: 'torso', name: 'Torso', icon: 'vest' },
-  { id: 'shield', name: 'Escudo', icon: 'shield' },
 ];
 
 /**
@@ -70,14 +63,13 @@ export type Weapon = {
   /** Rounds the weapon holds; firing takes them from here, R refills it from the backpack. */
   magazine?: number;
   reloadSeconds?: number;
-  /** Backpack slots it takes (fists take none: they are not an item). */
+  /** Backpack slots it takes. */
   size: number;
   spread: number;
   noise: number;
 };
 
 export const WEAPONS: Record<string, Weapon> = {
-  fists: { name: 'Puños', slot: 'melee', size: 0, damage: 9, range: 1.7, cooldown: 0.5, ammo: null, spread: 30, noise: 8 },
   crowbar: { name: 'Palanca', slot: 'melee', size: 1, damage: 27, range: 2.3, cooldown: 0.6, ammo: null, spread: 34, noise: 10 },
   pistol: {
     name: 'Pistola', slot: 'handgun', size: 1, damage: 38, range: 26, cooldown: 0.42,
@@ -95,11 +87,11 @@ export const WEAPONS: Record<string, Weapon> = {
 
 /**
  * The hotbar: one slot per kind of weapon, with a fixed key (1-4). A slot
- * holds the best weapon of its kind the player carries, so a crowbar takes
- * the place of bare fists instead of adding a second melee slot.
+ * holds the best weapon of its kind the player carries. The player starts
+ * with no weapon at all, so every slot starts empty.
  */
 export const WEAPON_SLOTS: { id: string; name: string; icon: string }[] = [
-  { id: 'melee', name: 'Cuerpo a cuerpo', icon: 'fists' },
+  { id: 'melee', name: 'Cuerpo a cuerpo', icon: 'crowbar' },
   { id: 'handgun', name: 'Pistola', icon: 'pistol' },
   { id: 'shotgun', name: 'Escopeta', icon: 'shotgun' },
   { id: 'rifle', name: 'Rifle', icon: 'rifle' },
@@ -164,7 +156,6 @@ const LOOT_TABLES: Record<string, { id: string, weight: number, min: number, max
     { id: 'pistol', weight: 6, min: 1, max: 1 },
     { id: 'pouch', weight: 4, min: 1, max: 1 },
     { id: 'vest', weight: 4, min: 1, max: 1 },
-    { id: 'shield', weight: 3, min: 1, max: 1 },
     { id: 'helmet', weight: 3, min: 1, max: 1 },
   ],
   other: [
@@ -214,3 +205,6 @@ export const rollLoot = (building: { kind: string, area: number, levels: number 
 };
 
 export const displayNameOf = (id: string): string => ITEMS[id]?.name ?? WEAPONS[id]?.name ?? id;
+
+/** Whether an id still names something in the game (saves may hold ids that were removed). */
+export const isKnownId = (id: string): boolean => Boolean(ITEMS[id] || WEAPONS[id] || ARMOR[id]);

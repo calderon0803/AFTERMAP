@@ -71,7 +71,7 @@ export const createShelter = ({ inventory, looting }: { inventory: Inventory; lo
       name: level.name,
       // A broken barricade protects nothing.
       safeRadius: intact ? effective.safeRadius : 0,
-      regen: intact ? effective.regen : 1,
+      regen: intact ? effective.regen : 0,
       needs: intact ? effective.needs : 1,
       barricade: home.barricade,
       barricadeMax: level.barricade,

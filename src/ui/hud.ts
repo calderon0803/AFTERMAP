@@ -62,7 +62,7 @@ export type HudData = {
   } | null;
   dead: boolean;
   respawnIn: number;
-  weaponId: string;
+  weaponId: string | null;
   weaponChanged: boolean;
   weapons: string[];
   ammo: number;
@@ -73,8 +73,8 @@ export type HudData = {
   pack: PackEntry[];
   /** Armour worn, by place. */
   worn: Partial<Record<ArmorSlot, WornPiece>>;
-  /** What the worn armour stops: from behind or the side, and from the front. */
-  protection: { body: number; front: number };
+  /** Fraction of a blow the worn armour stops. */
+  protection: number;
   /** Repairing armour: durability per piece of scrap. */
   armorRepairPoints: number;
   /** Rounds in each carried firearm. */
@@ -495,7 +495,7 @@ export const createHud = () => {
 
   const perks = (level: { safeRadius: number; regen: number; needs: number }): string[] => [
     `Sin infectados nuevos a ${level.safeRadius} m`,
-    `Te curas ×${level.regen} más rápido`,
+    `Descansando recuperas ${(SURVIVAL.REGEN_PER_SECOND * level.regen).toFixed(1).replace('.', ',')} de salud/s`,
     `Hambre y sed ×${level.needs.toString().replace('.', ',')}`,
   ];
 
@@ -725,16 +725,9 @@ export const createHud = () => {
       setText(nodes.kills, String(data.kills));
       setText(nodes.looted, String(data.looted));
 
-      const { body, front } = data.protection;
-      setText(
-        nodes.armorText,
-        body === 0 && front === 0
-          ? 'Sin protección'
-          : front > body + 0.005
-            ? `Protección ${Math.round(body * 100)} % · ${Math.round(front * 100)} % de frente`
-            : `Protección ${Math.round(body * 100)} %`,
-      );
-      write(nodes.armorRow, 'className', `vital__armor${body === 0 && front === 0 ? ' vital__armor--none' : ''}`);
+      const protection = data.protection;
+      setText(nodes.armorText, protection === 0 ? 'Sin protección' : `Protección ${Math.round(protection * 100)} %`);
+      write(nodes.armorRow, 'className', `vital__armor${protection === 0 ? ' vital__armor--none' : ''}`);
 
       const healthRatio = data.health / SURVIVAL.MAX_HEALTH;
       setText(nodes.health, String(Math.ceil(data.health)));

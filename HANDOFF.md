@@ -41,7 +41,7 @@ unidades quedan (la tecla parpadea si el valor está bajo y tienes con qué); ab
 centro el aviso de lo que puedes hacer aquí (con la tecla dibujada) y la barra de armas
 (un hueco fijo por **tipo** de arma con su tecla: `1` cuerpo a cuerpo, `2` pistola, `3`
 escopeta, `4` rifle, en `WEAPON_SLOTS` de `items.ts`; cada hueco lleva la mejor de su tipo,
-así que la palanca sustituye a los puños; los tipos que aún no tienes salen como silueta tenue; solo icono, y balas en las de fuego; el nombre va en el *tooltip*); abajo a la derecha el refugio y el botón de la mochila; arriba a la derecha el minimapa
+y se empieza sin ninguna; los tipos que aún no tienes salen como silueta tenue; solo icono, y balas en las de fuego; el nombre va en el *tooltip*); abajo a la derecha el refugio y el botón de la mochila; arriba a la derecha el minimapa
 con su leyenda y la atribución. Lo técnico no se ve hasta `F3`.
 **Iconos**: de [game-icons.net](https://game-icons.net) (CC BY 3.0, hay que citarlos: van
 en la hoja `F1` y en el README). El paquete `@iconify-json/game-icons` trae más de 4.000;
@@ -295,7 +295,8 @@ Ahora solo se dibujan los vivos y con un tercio de los triángulos (`ZOMBIES.MES
 
 **Jugador.** Cápsula cinemática de Rapier con anclaje al suelo, avatar *crewmate*
 articulado (cuerpo, mochila, visor, piernas que caminan), silueta visible a través de
-muros, salud con regeneración, muerte y reaparición.
+muros, salud **sin regeneración** (fuera del refugio solo curan las vendas), muerte y
+reaparición.
 
 **Zombis** (`src/game/zombies.ts`). Sin cuerpos de física: andan sobre suelo plano y
 resuelven muros deslizando contra las cajas de los edificios que el chunk manager ya
@@ -335,8 +336,8 @@ así que sigue vacío aunque el chunk se descargue y vuelva.
 `BACKPACK` en la configuración).
 - **Huecos:** empiezas con 8. Un montón de un objeto ocupa uno (4 latas, 4 botellas,
   4 vendas, 10 chatarras, 2 bidones, 30 balas) y **las armas también van dentro**: la
-  palanca y la pistola ocupan 1, la escopeta y el rifle 2 (`WEAPONS[].size`). Los puños no
-  ocupan nada. Las **riñoneras** (botín raro) suman 2 huecos cada una, hasta 20.
+  palanca y la pistola ocupan 1, la escopeta y el rifle 2 (`WEAPONS[].size`). Las
+  **riñoneras** (botín raro) suman 2 huecos cada una, hasta 20.
 - **Cargadores:** cada arma de fuego lleva sus balas (`magazine`: pistola 12, escopeta 8
   = 4 disparos, rifle 5); al disparar se gastan del cargador. `R` recarga desde la mochila
   (`reloadSeconds`, 1,4–2,4 s; cambiar de arma la cancela) y con el cargador vacío se
@@ -356,19 +357,25 @@ así que sigue vacío aunque el chunk se descargue y vuelva.
   cada objeto están en `ITEMS` (`items.ts`).
 
 **Equipo** (`ARMOR` en `items.ts`, `inventory.ts`, `avatar.ts`). Casco de moto (cabeza,
-20 %), chaqueta de cuero (torso, 15 %), chaleco antibalas (torso, 35 %, 2 huecos) y escudo
-antidisturbios (60 % de los golpes de frente, ±70°; no sirve con escopeta o rifle). Cada
+20 %), chaqueta de cuero (torso, 15 %) y chaleco antibalas (torso, 35 %, 2 huecos). El
+escudo antidisturbios existió y se quitó a propósito: no lo vuelvas a meter. Cada
 pieza es única, se desgasta lo que absorbe y se rompe a cero; se repara en el refugio con
 chatarra (40 de aguante por pieza). Puesta no ocupa hueco; al cogerla se pone sola si su
 sitio está libre. Se ve en el personaje y en la ventana de la mochila («Equipo»), y los
 vitales muestran la protección total.
 
-**Combate.** Cinco armas con daño, alcance, cadencia, cono y ruido propios; las de fuego
-disparan de su cargador. El ataque resuelve por cono, sin proyectiles.
+**Combate.** Cuatro armas (palanca, pistola, escopeta, rifle) con daño, alcance, cadencia,
+cono y ruido propios; las de fuego disparan de su cargador. El ataque resuelve por cono, sin
+proyectiles. **Se empieza sin ningún arma, ni puños**: hasta encontrar una solo queda huir.
+Por eso el **tercer edificio registrado trae siempre una palanca**
+(`LOOT.GUARANTEED_WEAPON_SEARCH` y `GUARANTEED_WEAPON`), salvo que ya tengas una.
 
 **Hambre y sed** (`src/game/needs.ts`). Bajan con el tiempo (la sed antes: 12 min frente a
-20) y más rápido corriendo. A cero quitan vida, y la vida solo se regenera con las dos por
-encima del 25 %. `C` come y `B` bebe, con la comida y el agua del saqueo.
+20) y más rápido corriendo. A cero muerden la vida **como el veneno en
+Pokémon**: 1/16 de la salud (6,25) cada 15 s por cada necesidad vacía, con aviso en el
+registro de eventos (`NEEDS.POISON_DAMAGE`, `POISON_INTERVAL`). Una sola tarda 4 min en
+matarte; las dos, 2. La salud no vuelve sola en ninguna parte salvo descansando en el
+refugio, y allí solo con las dos por encima del 25 %. `C` come y `B` bebe, con la comida y el agua del saqueo.
 
 **Refugio** (`src/game/shelter.ts`, `shelter-visual.ts`, `SHELTER` en la configuración).
 `G` junto a un edificio **ya registrado** lo fortifica por 5 de chatarra. Al morir

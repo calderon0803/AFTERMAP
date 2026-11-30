@@ -68,8 +68,8 @@ export const createPlayer = ({ scene, physics, spawn }: { scene: THREE.Scene; ph
 
   let health = SURVIVAL.MAX_HEALTH;
   let lastHurtAt = -Infinity;
-  /** 0 blocks regeneration (starving), 1 is normal, more is resting at the shelter. */
-  let regenFactor = 1;
+  /** Regeneration rate: 0, the default, means none; only resting at the shelter raises it. */
+  let regenFactor = 0;
   let deadSince: number | null = null;
   let attackReadyAt = 0;
   let clock = 0;
@@ -123,7 +123,7 @@ export const createPlayer = ({ scene, physics, spawn }: { scene: THREE.Scene; ph
 
       if (length > 1e-4) facing += angleDelta(facing, Math.atan2(dirX, dirZ)) * 0.35;
 
-      if (clock - lastHurtAt > SURVIVAL.REGEN_DELAY && health < SURVIVAL.MAX_HEALTH) {
+      if (regenFactor > 0 && clock - lastHurtAt > SURVIVAL.REGEN_DELAY && health < SURVIVAL.MAX_HEALTH) {
         health = Math.min(SURVIVAL.MAX_HEALTH, health + SURVIVAL.REGEN_PER_SECOND * regenFactor * step);
       }
     },
@@ -204,7 +204,7 @@ export const createPlayer = ({ scene, physics, spawn }: { scene: THREE.Scene; ph
     /** @returns */
     health: (): number => health,
 
-    /** @param factor 0 blocks regeneration, 1 is normal */
+    /** @param factor 0 means no regeneration; the shelter's level sets it while resting there */
     setRegenFactor: (factor: number) => {
       regenFactor = factor;
     },

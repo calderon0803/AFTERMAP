@@ -25,7 +25,6 @@ const PICKS: Record<string, string> = {
   fuel: 'jerrycan',
   ammo: 'bullets',
   // Weapons
-  fists: 'fist',
   crowbar: 'crowbar',
   pistol: 'pistol-gun',
   shotgun: 'sawed-off-shotgun',
@@ -43,7 +42,6 @@ const PICKS: Record<string, string> = {
   helmet: 'full-motorcycle-helmet',
   jacket: 'leather-vest',
   vest: 'kevlar-vest',
-  shield: 'riot-shield',
   armor: 'checked-shield',
   // Controls sheet
   move: 'walking-boot',
