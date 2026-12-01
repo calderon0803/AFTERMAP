@@ -54,7 +54,10 @@ generada. Si falta, la pantalla de carga lo dice.
 
 ## El juego
 
-Apareces en una calle de Torrelavega con las manos vacías.
+Al abrir el juego eliges en un **mapa de Cantabria con un punto por municipio** (a escala
+de su población) dónde empezar: apareces en una calle de su capital, con las manos vacías.
+Si tienes partida guardada, la misma pantalla te deja continuarla; empezar en otro
+municipio la borra (lo pide confirmar).
 
 - **Registrar edificios** es la única forma de conseguir comida, vendas, munición y armas.
   Lo que tardas depende del edificio: **cuanto más grande, más tiempo**, desde unos seis
@@ -83,7 +86,7 @@ Apareces en una calle de Torrelavega con las manos vacías.
   con su botón (abajo a la derecha), `I` o `Tab`, y **pausa el juego**: ahí usas, empuñas,
   recargas, guardas o tiras.
 - **Las armas de fuego tienen cargador:** `R` recarga desde la mochila.
-- Si caes, reapareces en tu refugio (o lejos de la horda si no tienes) conservando la mochila.
+- Si caes, reapareces en tu refugio (o, si no tienes, en la calle donde empezaste) conservando la mochila.
 - **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.
 
 ## Stack

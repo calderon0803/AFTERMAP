@@ -14,6 +14,9 @@ export type OsmMember = {
   ref: number;
   role: string;
   geometry?: GeomNode[];
+  /** Node members (a municipality's admin_centre, a label): their position. */
+  lat?: number;
+  lon?: number;
 };
 
 export type OsmElement = {

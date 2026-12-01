@@ -1287,3 +1287,121 @@ kbd {
   color: #e0795f;
   white-space: pre-wrap;
 }
+
+/* ------------------------------------------------------------ start map */
+
+/* Over the boot screen, which waits behind it until the player has chosen. */
+.start {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #0d0f0e;
+  overflow-y: auto;
+}
+
+.start[hidden] {
+  display: none;
+}
+
+.start__box {
+  width: min(900px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.start__box h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: 0.34em;
+  color: var(--ui-accent);
+}
+
+.start__lead {
+  margin: 0;
+  color: var(--ui-muted);
+  text-align: center;
+}
+
+.start__resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-bg);
+  color: var(--ui-muted);
+}
+
+.start__resume[hidden] {
+  display: none;
+}
+
+.start__resume .button,
+.start__pick .button {
+  margin: 0;
+}
+
+.start__map {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.start__map canvas {
+  display: block;
+  max-width: 100%;
+}
+
+.start__tooltip {
+  position: absolute;
+  padding: 3px 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.start__pick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.start__pick select {
+  min-width: 240px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+}
+
+/* The start button only turns red once armed (it would wipe a saved game). */
+.start__pick .button--danger {
+  border-color: var(--ui-accent);
+  background: rgba(210, 118, 47, 0.18);
+}
+
+.start__pick .button--danger.is-armed {
+  border-color: var(--ui-danger);
+  background: rgba(198, 72, 58, 0.35);
+}
+
+.start__pick .button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

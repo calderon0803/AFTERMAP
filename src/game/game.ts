@@ -52,7 +52,7 @@ const ARMOR_REPAIR_POINTS = 40;
 /** Seconds between the camera-to-player occlusion tests. */
 const OCCLUSION_INTERVAL = 0.12;
 
-const loadManifest = async (): Promise<any> => {
+export const loadManifest = async (): Promise<any> => {
   const url = `${import.meta.env.BASE_URL}${WORLD_PATH}/manifest.json`;
   try {
     const response = await fetch(url);
@@ -66,19 +66,42 @@ const loadManifest = async (): Promise<any> => {
   }
 };
 
-export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; hud: Hud }) => {
-  hud.setBoot('Cargando el manifiesto del mundo…', 0.1);
-  const manifest = await loadManifest();
+const isPoint = (value: unknown): value is { x: number; z: number } =>
+  typeof value === 'object' && value !== null && Number.isFinite((value as { x: number }).x) && Number.isFinite((value as { z: number }).z);
+
+/**
+ * @param manifest the world, already loaded (the start map needs it first)
+ * @param newGame where a new game begins (a street of the municipality picked
+ *   on the start map), or null to continue the saved game
+ * @param startName the municipality, for the welcome message
+ */
+export const createGame = async ({
+  canvas,
+  hud,
+  manifest,
+  newGame = null,
+  startName = null,
+}: {
+  canvas: HTMLCanvasElement;
+  hud: Hud;
+  manifest: any;
+  newGame?: { x: number; z: number } | null;
+  startName?: string | null;
+}) => {
   hud.setWorld(manifest);
 
   const saveSlot = createSaveSlot(manifest);
+  // A new game replaces whatever was saved.
+  if (newGame) saveSlot.clear();
   const saved = saveSlot.load();
-  const savedPosition = saved?.position;
-  /** Where the player appears: where they left off, or the world's spawn. */
-  const startPoint =
-    savedPosition && Number.isFinite(savedPosition.x) && Number.isFinite(savedPosition.z)
-      ? { x: savedPosition.x, z: savedPosition.z }
-      : manifest.spawn;
+  /**
+   * Where this game began, and where the player comes back to while there is
+   * no shelter: the municipality picked for a new game. Saves from before the
+   * start map began at the world's default spawn.
+   */
+  const start = newGame ?? (isPoint(saved?.start) ? saved.start : manifest.spawn);
+  /** Where the player appears: where they left off, or where the game begins. */
+  const startPoint = isPoint(saved?.position) ? { x: saved.position.x, z: saved.position.z } : start;
 
   hud.setBoot('Arrancando el motor de física…', 0.25);
   await initPhysics();
@@ -191,7 +214,8 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     const home = shelter.current();
     const dead = player.isDead();
     saveSlot.write({
-      position: dead ? (home ? home.door : manifest.spawn) : { x: position.x, z: position.z },
+      position: dead ? (home ? home.door : start) : { x: position.x, z: position.z },
+      start,
       health: dead ? 0 : player.health(),
       inventory: inventory.snapshot(),
       stash: stash.snapshot(),
@@ -532,7 +556,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
     // or a teleport did not know its height): back on top.
     const ground = chunkManager.heightAt(position.x, position.z);
     if (ground !== null && position.y < ground - FALL_BELOW_GROUND) placeOnGround(position);
-    else if (position.y < FALL_LIMIT) placeOnGround(manifest.spawn);
+    else if (position.y < FALL_LIMIT) placeOnGround(start);
 
     // The border of the world (Cantabria) cannot be crossed: slide along it
     // by keeping whichever axis of the move stays inside.
@@ -553,7 +577,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       if (player.respawnIn() === 0) {
         const home = shelter.current();
         player.revive();
-        placeOnGround(home ? home.door : manifest.spawn);
+        placeOnGround(home ? home.door : start);
         needs.recover();
         horde.clear();
         say(home ? `Vuelves en ti en tu refugio: ${home.label}` : 'Vuelves en ti lejos de la horda', 'good');
@@ -805,7 +829,7 @@ export const createGame = async ({ canvas, hud }: { canvas: HTMLCanvasElement; h
       say(
         saved
           ? `Partida recuperada: ${looting.searchedCount()} ${looting.searchedCount() === 1 ? 'edificio registrado' : 'edificios registrados'}`
-          : `${manifest.name}. Registra edificios, evita a los infectados.`,
+          : `${startName ? `Empiezas en ${startName}` : manifest.name}. Registra edificios, evita a los infectados.`,
       );
       // First game: the controls sheet opens by itself.
       if (!saved) hud.toggleHelp(true);

@@ -8,9 +8,9 @@
  * (nodes, then ways, then relations), each pass keeping only what the next
  * one needs:
  *
- *   1. relations: the wanted ones, and the ids of their member ways
+ *   1. relations: the wanted ones, and the ids of their member ways and nodes
  *   2. ways: the wanted ones plus those members, and the ids of their nodes
- *   3. nodes: coordinates of exactly those ids
+ *   3. nodes: coordinates of exactly those ids (way nodes and member nodes)
  *
  * The result is handed out as Overpass-like elements (`out geom`: ways and
  * relation members carry their coordinates), so osm-to-features.js works on
@@ -234,6 +234,8 @@ export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = ()
   // 1. Relations.
   const relations = new Map<number, PbfRelation>();
   const memberWays = new Set<number>();
+  /** Nodes that are members of a kept relation (admin_centre, label): resolved in pass 3. */
+  const memberNodes: number[] = [];
   const memberTypes = ['node', 'way', 'relation'];
   eachBlock((block) => {
     forEachPrimitive(block, (field, r) => {
@@ -261,6 +263,7 @@ export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = ()
         ref += delta;
         const type = memberTypes[types[i]] ?? 'node';
         if (type === 'way') memberWays.add(ref);
+        else if (type === 'node') memberNodes.push(ref);
         return { type, ref, role: block.strings[roles[i]] ?? '' };
       });
       relations.set(id, { id, tags, members });
@@ -303,6 +306,7 @@ export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = ()
   });
   // 3. Nodes: sorted unique ids and coordinates in typed arrays, looked up by
   // binary search.
+  for (const ref of memberNodes) wantedNodes.push(ref);
   const sortedRefs = Float64Array.from(wantedNodes).sort();
   wantedNodes.length = 0;
   let unique = 0;
@@ -391,6 +395,10 @@ export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = ()
     id: relation.id,
     tags: relation.tags,
     members: relation.members.map((member: PbfMember) => {
+      if (member.type === 'node') {
+        const [point] = geometryOf([member.ref]);
+        return point ? { ...member, lat: point.lat, lon: point.lon } : { ...member };
+      }
       const way = member.type === 'way' ? ways.get(member.ref) : null;
       return way ? { ...member, geometry: geometryOf(way.refs) } : { ...member };
     }),

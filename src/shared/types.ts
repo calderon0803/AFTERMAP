@@ -97,8 +97,23 @@ export type WorldManifest = {
   boundary: WorldBoundary | null;
   /** Relief: height samples per chunk side; null for flat worlds. */
   terrain: { samples: number; source: string } | null;
+  /** Default start, the eligible street point closest to the origin. */
   spawn: { x: number; z: number };
+  /** Where a new game can start: one per municipality, picked on the start map. */
+  municipalities?: Municipality[];
   stats: WorldStats;
+};
+
+/** A municipality on the start map. */
+export type Municipality = {
+  name: string;
+  /** Where its dot goes: its capital. */
+  x: number;
+  z: number;
+  /** Sizes the dot; null when OSM does not say. */
+  population: number | null;
+  /** Where a game started here begins: a street of its capital. */
+  spawn: { x: number; z: number };
 };
 
 /** Typed arrays of one mesh, as the geometry builder produces them. */
