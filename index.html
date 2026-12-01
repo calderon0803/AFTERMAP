@@ -181,6 +181,25 @@
       </div>
     </div>
 
+    <div id="start-map" class="start" hidden>
+      <section class="start__box" aria-labelledby="start-title">
+        <h1 id="start-title">AFTERMAP</h1>
+        <p class="start__lead">Elige el municipio de Cantabria donde empezar. Llegarás sin armas.</p>
+        <div id="start-resume" class="start__resume" hidden>
+          <span id="start-resume-info"></span>
+          <button type="button" id="start-resume-button" class="button">Continuar partida</button>
+        </div>
+        <div class="start__map">
+          <canvas id="start-canvas" aria-label="Mapa de los municipios"></canvas>
+          <div id="start-tooltip" class="start__tooltip" hidden></div>
+        </div>
+        <div class="start__pick">
+          <select id="start-select" aria-label="Municipio"></select>
+          <button type="button" id="start-go" class="button button--danger" disabled>Elige un municipio</button>
+        </div>
+      </section>
+    </div>
+
     <div id="boot">
       <div class="boot__box">
         <h2>AFTERMAP</h2>

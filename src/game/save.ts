@@ -6,6 +6,8 @@ export type SaveData = {
   version?: number;
   savedAt?: number;
   position?: { x: number; z: number };
+  /** Where this game began, a random street of the world: back here when there is no shelter. */
+  start?: { x: number; z: number };
   health?: number;
   inventory?: {
     items?: [string, number][];

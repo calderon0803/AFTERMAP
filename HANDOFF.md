@@ -92,7 +92,7 @@ src/
   physics/                 mundo Rapier y controlador de personaje
   game/                    ensamblado, jugador, avatar, zombis, saqueo, inventario, objetos
   net/                     interfaz de transporte (hoy local, mañana Colyseus)
-  ui/                      HUD, minimapa, estilos
+  ui/                      HUD, minimapa, mapa de inicio (start-map.ts), estilos
 docs/                      decisión tecnológica, arquitectura, pipeline
 ```
 
@@ -298,6 +298,26 @@ articulado (cuerpo, mochila, visor, piernas que caminan), silueta visible a trav
 muros, salud **sin regeneración** (fuera del refugio solo curan las vendas), muerte y
 reaparición.
 
+**Inicio: mapa de municipios** (`src/ui/start-map.ts`, `findMunicipalities` en
+`tools/build-world.ts`). Al abrir el juego, antes de cargar nada más que el manifiesto, se
+muestra Cantabria en un canvas 2D (la frontera que ya trae el manifiesto) con un punto por
+municipio a escala de su población; los de más de 15.000 habitantes llevan nombre (sin
+solaparse), el resto lo enseña al pasar el ratón, y hay un desplegable con los 102 para
+teclado y lectores de pantalla. El jugador elige y empieza en **una calle de la capital**
+del municipio. El pipeline saca los municipios del propio extracto: relaciones
+administrativas de nivel 8 **con código INE** (`ine:municipio`; así queda fuera la
+Mancomunidad de Campoo-Cabuérniga, que también es nivel 8), con el punto en su
+`admin_centre` (o `label`, o el centro de su término) y solo si ese punto cae dentro de la
+frontera (el extracto trae también municipios vecinos de Burgos o Palencia). La calle de
+inicio es el punto de vial más cercano a la capital que esté **dentro del término**, en
+tierra, dentro de la frontera y fuera de toda huella de edificio, en un chunk con al menos 4
+edificios; la mediana queda a 15 m de la capital. Para eso el lector PBF resuelve ahora
+también las coordenadas de los nodos miembros de una relación. Con partida guardada, la
+pantalla ofrece **Continuar**; empezar en otro municipio borra la partida y pide
+confirmarlo con un segundo clic. El punto de inicio va en la partida (`start`): es donde
+se reaparece mientras no hay refugio. Un mundo sin municipios (la ciudad sintética) se
+salta el mapa.
+
 **Zombis** (`src/game/zombies.ts`). Sin cuerpos de física: andan sobre suelo plano y
 resuelven muros deslizando contra las cajas de los edificios que el chunk manager ya
 tiene, indexadas por chunk en una rejilla de 16 m (`src/world/footprint-grid.ts`): cada
@@ -403,8 +423,8 @@ edificio traslada el refugio y vuelve a empezar en el nivel 1.
 
 **Guardado** (`src/game/save.ts`). `localStorage`, una ranura por mundo
 (`aftermap.save.v1.<nombre>.<fuente>`): los ids de edificio solo valen para el mundo del
-que salieron. Guarda inventario, armas, edificios vaciados, vida, hambre, sed, refugio y
-posición cada 10 s, al ocultar la pestaña y al cerrarla. Si se guarda estando muerto, se
+que salieron. Guarda inventario, armas, edificios vaciados, vida, hambre, sed, refugio,
+posición y punto de inicio cada 10 s, al ocultar la pestaña y al cerrarla. Si se guarda estando muerto, se
 guarda ya la reaparición. Si el almacenamiento falla (ventana privada, cuota), el juego
 sigue sin guardar. Cambiar el formato exige subir `SAVE.VERSION`.
 
