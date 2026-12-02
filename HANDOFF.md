@@ -386,7 +386,8 @@ vitales muestran la protección total.
 
 **Combate.** Cuatro armas (palanca, pistola, escopeta, rifle) con daño, alcance, cadencia,
 cono y ruido propios; las de fuego disparan de su cargador. El ataque resuelve por cono, sin
-proyectiles. **Se empieza sin ningún arma, ni puños**: hasta encontrar una solo queda huir.
+proyectiles. **Se empieza sin ningún arma**: hasta encontrar una se pega con los puños (`FISTS` en
+`items.ts`, 9 de daño; no es un objeto, no ocupa hueco ni sale en la barra).
 Por eso el **tercer edificio registrado trae siempre una palanca**
 (`LOOT.GUARANTEED_WEAPON_SEARCH` y `GUARANTEED_WEAPON`), salvo que ya tengas una.
 
