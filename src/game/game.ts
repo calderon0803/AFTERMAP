@@ -41,7 +41,7 @@ import { createShelter } from './shelter.ts';
 import { createShelterVisual } from './shelter-visual.ts';
 import { createStash } from './stash.ts';
 import { createZombieHorde } from './zombies.ts';
-import { ARMOR, displayNameOf, lootDurationOf, WEAPONS } from './items.ts';
+import { ARMOR, displayNameOf, FISTS, lootDurationOf, WEAPONS } from './items.ts';
 
 const FALL_LIMIT = -30;
 /** Meters under the ground at which a player is considered fallen through it. */
@@ -444,18 +444,10 @@ export const createGame = async ({
    */
   const attack = (position: THREE.Vector3) => {
     const id = inventory.equippedId();
-    if (!id) {
-      // Empty-handed there is nothing to hit with: the only way out is to run.
-      player.registerAttack(0.5);
-      if (clock >= nextEmptyWarning) {
-        nextEmptyWarning = clock + 1.5;
-        say('No llevas ningún arma: registra edificios para encontrar una', 'bad');
-      }
-      return;
-    }
-    const weapon = WEAPONS[id];
+    // Empty-handed the player punches: weak, but enough to fend one off.
+    const weapon = id ? WEAPONS[id] : FISTS;
 
-    if (weapon.ammo) {
+    if (id && weapon.ammo) {
       if (reloading) return;
       const needed = weapon.perShot ?? 1;
       if (!inventory.fire(id, needed)) {

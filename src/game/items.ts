@@ -69,6 +69,12 @@ export type Weapon = {
   noise: number;
 };
 
+/**
+ * Bare fists: what the player hits with while carrying no weapon. Not an
+ * item (it is not in WEAPONS): it takes no slot and never shows in the hotbar.
+ */
+export const FISTS: Weapon = { name: 'Puños', slot: 'melee', size: 0, damage: 9, range: 1.7, cooldown: 0.5, ammo: null, spread: 30, noise: 8 };
+
 export const WEAPONS: Record<string, Weapon> = {
   crowbar: { name: 'Palanca', slot: 'melee', size: 1, damage: 27, range: 2.3, cooldown: 0.6, ammo: null, spread: 34, noise: 10 },
   pistol: {

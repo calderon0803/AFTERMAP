@@ -67,7 +67,8 @@ municipio la borra (lo pide confirmar).
   disparar mucho, y registrar un edificio también. Cada uno lleva encima su barra de vida.
 - **El minimapa** muestra calles, parques, agua y edificios a tu alrededor, con los
   infectados en rojo y tu refugio en verde.
-- **Las armas**: empiezas **sin ninguna**, y hasta encontrar una solo puedes huir. El
+- **Las armas**: empiezas **sin ninguna**, y hasta encontrar una pegas con los puños (poco
+  daño: siete golpes por infectado). El
   tercer edificio que registres trae siempre una palanca; luego hay pistola, escopeta y
   rifle. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
 - **El hambre y la sed** bajan con el tiempo, más rápido si corres. A cero te van
