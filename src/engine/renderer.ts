@@ -83,13 +83,31 @@ export const createRenderer = (canvas: HTMLCanvasElement, chunkSize: number) => 
   // buildings, where an isometric camera never sees them.
   const sunOffset = new THREE.Vector3(-150, 110, -110);
 
+  // The shadow camera's axes, as three builds them when it looks from the sun
+  // at its target: z towards the sun, x and y across the shadow map.
+  const lightZ = sunOffset.clone().normalize();
+  const lightX = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), lightZ).normalize();
+  const lightY = new THREE.Vector3().crossVectors(lightZ, lightX);
+  const snapped = new THREE.Vector3();
+
   /**
    * Keeps the shadow box around the player: shadow cost stays constant.
+   *
+   * The box moves only in whole texels of the shadow map. Sliding it smoothly
+   * re-samples every shadow edge each frame, and their stair steps shimmer
+   * while the player walks.
    */
   const followSun = (target: THREE.Vector3) => {
-    sun.target.position.copy(target);
+    const texel = (2 * RENDER.SHADOW_EXTENT) / sun.shadow.mapSize.x;
+    const snap = (value: number): number => Math.round(value / texel) * texel;
+    snapped
+      .copy(lightX)
+      .multiplyScalar(snap(target.dot(lightX)))
+      .addScaledVector(lightY, snap(target.dot(lightY)))
+      .addScaledVector(lightZ, target.dot(lightZ));
+    sun.target.position.copy(snapped);
     sun.target.updateMatrixWorld();
-    sun.position.copy(target).add(sunOffset);
+    sun.position.copy(snapped).add(sunOffset);
   };
 
   const resize = (camera: { resize: (aspectRatio: number) => void }): void => {

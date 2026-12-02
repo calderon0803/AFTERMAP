@@ -58,6 +58,19 @@ const GROUND_Y = 0;
 const WATER_Y = 0.01;
 const AREA_Y = 0.02;
 const ROAD_Y = 0.03;
+/**
+ * Roads of different kinds cross and overlap, each in its own colour: at one
+ * height they fight over the same pixels and flicker. Each kind sits on its
+ * own layer instead, the bigger road on top, ROAD_LAYER_STEP apart (the
+ * orthographic depth buffer resolves far finer than that). Roads of one kind
+ * share a colour, so where they overlap it does not show.
+ */
+const ROAD_LAYERS = ['footway', 'service', 'residential', 'tertiary', 'secondary', 'primary', 'motorway'];
+const ROAD_LAYER_STEP = 0.005;
+const roadYOf = (kind: string): number => {
+  const layer = ROAD_LAYERS.indexOf(ROAD_COLORS[kind] ? kind : 'residential');
+  return ROAD_Y + Math.max(0, layer) * ROAD_LAYER_STEP;
+};
 
 /**
  * Accumulator for flat, non-indexed geometry.
@@ -294,6 +307,7 @@ const buildRoads = (roads: ChunkRoad[], grid: TerrainGrid | null): ReturnType<ty
   for (const road of roads) {
     const half = road.width / 2;
     const color = ROAD_COLORS[road.kind] ?? ROAD_COLORS.residential;
+    const lift = roadYOf(road.kind);
 
     for (let i = 0; i + 3 < road.path.length; i += 2) {
       const x0 = road.path[i];
@@ -325,7 +339,7 @@ const buildRoads = (roads: ChunkRoad[], grid: TerrainGrid | null): ReturnType<ty
           z0 - ez - pz,
         ],
         grid,
-        ROAD_Y,
+        lift,
         color,
       );
     }
