@@ -14,6 +14,13 @@ import type { Municipality, WorldManifest } from '../shared/types.ts';
 /** What the player chose: a new game at a municipality, or the saved game (start null). */
 export type StartChoice = { start: { x: number; z: number } | null; name: string | null };
 
+/**
+ * Only municipalities this big can be started in: a handful of real towns
+ * instead of every village, so the map reads as a choice and not as a cloud
+ * of dots. A world whose municipalities are all smaller keeps them all,
+ * rather than leaving the player with nowhere to begin.
+ */
+const MIN_START_POPULATION = 5000;
 /** Towns at least this big always show their name, so the map can be read at a glance. */
 const LABEL_POPULATION = 15000;
 /** Margin around the outline, in CSS pixels. */
@@ -55,7 +62,9 @@ export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
   const resumeButton = byId<HTMLButtonElement>('start-resume-button');
 
   const context = canvas.getContext('2d') as CanvasRenderingContext2D;
-  const municipalities = manifest.municipalities ?? [];
+  const all = manifest.municipalities ?? [];
+  const startable = all.filter((municipality) => (municipality.population ?? 0) >= MIN_START_POPULATION);
+  const municipalities = startable.length > 0 ? startable : all;
   const rings = manifest.boundary ? [...manifest.boundary.outers, ...manifest.boundary.inners] : [];
   const saved = createSaveSlot(manifest).load();
 
