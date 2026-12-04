@@ -302,9 +302,12 @@ reaparición.
 `tools/build-world.ts`). Al abrir el juego, antes de cargar nada más que el manifiesto, se
 muestra Cantabria en un canvas 2D (la frontera que ya trae el manifiesto) con un punto por
 municipio a escala de su población; los de más de 15.000 habitantes llevan nombre (sin
-solaparse), el resto lo enseña al pasar el ratón, y hay un desplegable con los 102 para
-teclado y lectores de pantalla. El jugador elige y empieza en **una calle de la capital**
-del municipio. El pipeline saca los municipios del propio extracto: relaciones
+solaparse), el resto lo enseña al pasar el ratón, y hay un desplegable con los mismos para
+teclado y lectores de pantalla. Solo se puede empezar en los de **5.000 habitantes o más**
+(`MIN_START_POPULATION` en la pantalla de inicio): 22 de los 102, para que el mapa sea una
+elección y no una nube de puntos. El manifiesto sigue trayendo los 102, y si ninguno
+llegara al mínimo se mostrarían todos. El jugador elige y empieza en **una calle de la
+capital** del municipio. El pipeline saca los municipios del propio extracto: relaciones
 administrativas de nivel 8 **con código INE** (`ine:municipio`; así queda fuera la
 Mancomunidad de Campoo-Cabuérniga, que también es nivel 8), con el punto en su
 `admin_centre` (o `label`, o el centro de su término) y solo si ese punto cae dentro de la

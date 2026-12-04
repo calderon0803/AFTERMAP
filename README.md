@@ -56,6 +56,7 @@ generada. Si falta, la pantalla de carga lo dice.
 
 Al abrir el juego eliges en un **mapa de Cantabria con un punto por municipio** (a escala
 de su población) dónde empezar: apareces en una calle de su capital, con las manos vacías.
+Solo salen los municipios de **5.000 habitantes o más**, de Santander a Marina de Cudeyo.
 Si tienes partida guardada, la misma pantalla te deja continuarla; empezar en otro
 municipio la borra (lo pide confirmar).
 
