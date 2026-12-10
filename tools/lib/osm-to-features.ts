@@ -17,6 +17,7 @@
  */
 
 import type { FeatureArea, FeatureBuilding, FeatureRoad, Features, GeomNode, LatLon, OsmElement, Tags, WorldConfig } from './osm-types.ts';
+import { yearOf } from './catastro.ts';
 
 const BUILDING_KIND_BY_TAG: Tags = {
   house: 'residential',
@@ -353,6 +354,7 @@ export const osmToFeatures = (osmJson: { elements: Iterable<OsmElement> }, confi
           name: tags.name ?? null,
           facility: facilityOf(tags),
           ...buildingHeightOf(tags, config.buildings),
+          year: yearOf(tags.start_date ?? tags['building:start_date']),
           rings,
         });
       });

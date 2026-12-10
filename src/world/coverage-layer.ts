@@ -76,8 +76,8 @@ export const createCoverageLayer = (territory: TerritoryMask, boundary: WorldBou
     context.fillStyle = '#000';
     context.fillRect(0, 0, width, height);
     context.beginPath();
-    const r = radius * scale;
     for (const site of sites) {
+      const r = (site.radius ?? radius) * scale;
       const [x, y] = toPixel(site.x, site.z);
       context.moveTo(x + r, y);
       context.arc(x, y, r, 0, Math.PI * 2);
@@ -124,6 +124,28 @@ export const createCoverageLayer = (territory: TerritoryMask, boundary: WorldBou
         pixels[i * 4 + 3] = land[i * 4] > 127 ? Math.round(255 * alpha) : 0;
       }
       context.putImageData(image, 0, 0);
+      texture.needsUpdate = true;
+    },
+
+    /**
+     * Draws buildings as dots coloured from red (0) to green (1), the ground
+     * left clear: the state of the building stock.
+     * @param score 0..1 per building, or null where unknown (drawn grey)
+     */
+    drawBuildings: (x: readonly number[], z: readonly number[], area: readonly number[], score: (index: number) => number | null): void => {
+      context.clearRect(0, 0, width, height);
+      for (let i = 0; i < x.length; i += 1) {
+        const value = score(i);
+        if (value === null) context.fillStyle = 'rgba(120, 122, 116, 0.8)';
+        else {
+          const [r, g, b] = rampAt(value);
+          context.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        }
+        // A square of the footprint's area, at least a pixel and a half so small houses show.
+        const side = Math.max(1.5, Math.sqrt(area[i]) * scale);
+        const [px, py] = toPixel(x[i], z[i]);
+        context.fillRect(px - side / 2, py - side / 2, side, side);
+      }
       texture.needsUpdate = true;
     },
 

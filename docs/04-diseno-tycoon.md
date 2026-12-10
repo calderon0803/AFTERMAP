@@ -92,6 +92,11 @@ elegir municipio → tomar posesión → (cada mes) ingresos y gastos
 - Cada equipamiento tiene **radio de cobertura**: los vecinos de los edificios que quedan
   dentro están más satisfechos. Los edificios reales que OSM ya marca como colegio,
   centro de salud, biblioteca, etc. cuentan desde el principio.
+- **Los edificios envejecen** desde su año de construcción real (Catastro). El
+  ayuntamiento puede rehabilitar los suyos (fachada y cubierta: ahorran energía y un
+  equipamiento viejo llega a menos vecinos), ampliar sus equipamientos (llegan más lejos)
+  y dar ayudas para rehabilitar viviendas, porque los vecinos valoran el estado de sus
+  casas. Solo sobre lo que es suyo: un centro de salud o un instituto no.
 
 ### Vecinos, aprobación y elecciones
 - **Aprobación** global (0–100 %) como media ponderada de varios grupos: familias,
@@ -221,6 +226,10 @@ Decisiones tomadas al construirla (detalle en el HANDOFF, sección «Construcci�
   Torrelavega la sube 1,5 puntos.
 - Las zonas verdes, el reciclaje y el aparcamiento empiezan a cero en todas partes: el
   censo no los tiene. Es el hueco más obvio que llenar al empezar.
+- **Mejoras de edificios** (añadidas después): año de construcción del Catastro,
+  rehabilitación de edificios municipales, ayudas a viviendas y ampliaciones. Las
+  ampliaciones dicen a cuántos vecinos sin servicio llegarían, porque en una ciudad ya
+  cubierta como Torrelavega casi no aportan y en un municipio disperso sí.
 
 ## 8. Riesgos y preguntas abiertas
 

@@ -140,6 +140,8 @@ export type CensusBuildings = {
   /** From the Catastro, when the world has it: homes and official built floor area (m²) per building. */
   dwellings?: number[];
   floor?: number[];
+  /** Year each was built (Catastro, else OSM start_date); 0 where unknown. */
+  years?: number[];
 };
 
 /** public/world/municipalities/<ine>.json */

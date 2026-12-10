@@ -392,6 +392,63 @@ kbd {
   font: 10px/1.4 var(--ui-mono);
 }
 
+/* What the town hall can do to the building. */
+.feature__upgrades {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.feature__upgrades > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  white-space: nowrap;
+  font: 12px/1.5 var(--ui-mono);
+}
+
+.feature__works {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+  color: var(--ui-accent);
+  font-size: 12px;
+}
+
+.feature__works .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.feature__owner {
+  margin: 6px 0 0;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.feature__action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.feature__action small {
+  color: var(--ui-muted);
+  font-weight: 400;
+  font-size: 11px;
+}
+
+.feature__action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* --------------------------------------------------------------- hint */
 
 .hint {
@@ -1610,4 +1667,25 @@ kbd {
 .letter__actions {
   display: flex;
   gap: 6px;
+}
+
+/* ------------------------------------------------------ improvements */
+
+.improvements {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.improvement {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.improvement__months {
+  color: var(--ui-muted);
+  font: 11px/1 var(--ui-mono);
 }

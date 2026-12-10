@@ -15,7 +15,7 @@ import type { PolygonIndex } from '../../src/shared/polygon-index.ts';
 const DEFAULT_FLOOR_PER_PERSON = 45;
 
 /** What the census needs beyond a chunk's building: its public service, and the Catastro's figures. */
-export type BuildingDetails = { facility: string | null; dwellings?: number; floorArea?: number };
+export type BuildingDetails = { facility: string | null; dwellings?: number; floorArea?: number; year?: number };
 
 /** A municipality before its census: outline for the lookup, plus what goes in the files. */
 export type MunicipalityShape = {
@@ -88,6 +88,7 @@ export const buildCensus = (
       if (building.name) buildings.names.push([index, building.name]);
       const detail = details.get(building.id);
       if (detail?.facility) buildings.facilities.push([index, detail.facility]);
+      (buildings.years ??= []).push(detail?.year ?? 0);
       if (official) {
         (buildings.dwellings ??= []).push(detail?.dwellings ?? 0);
         (buildings.floor ??= []).push(Math.round(detail?.floorArea ?? area * levels));

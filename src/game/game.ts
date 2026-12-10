@@ -16,7 +16,7 @@
 
 import * as THREE from 'three';
 
-import { CENSUS, COVERAGE, PLACEMENT, SAVE, TIME, WORLD_PATH } from '../config/game.config.ts';
+import { CENSUS, CONDITION, COVERAGE, PLACEMENT, SAVE, TIME, WORLD_PATH } from '../config/game.config.ts';
 import { createIsoCamera } from '../engine/iso-camera.ts';
 import { createInput } from '../engine/input.ts';
 import { createLoop } from '../engine/loop.ts';
@@ -27,23 +27,42 @@ import { createTerritoryMask } from '../world/territory-mask.ts';
 import { createCoverageLayer, rampCss } from '../world/coverage-layer.ts';
 import { createFacilityMeshes } from '../world/facility-meshes.ts';
 import { createBuildWindow, createLayerLegend, createPlacementBar, createWorksCard, radiusOf } from '../ui/works.ts';
-import { CATEGORY_IDS, censusSites, computeCoverage, satisfactionOf } from './coverage.ts';
+import { CATEGORY_IDS, computeCoverage, satisfactionOf } from './coverage.ts';
 import type { CoverageCategoryId, CoverageResult, Site } from './coverage.ts';
 import {
   advanceMonth,
   businessFloorOf,
   committedOf,
+  energySavingOf,
   facilityType,
   isOpen,
   plannedWorksOf,
   removeFacility,
   restoreFacilitiesState,
+  startImprovement,
   startWorks,
   typeOf,
   upkeepOf,
 } from './facilities.ts';
-import type { FacilityType, FacilityTypeId } from './facilities.ts';
+import type { FacilityType, FacilityTypeId, Improvement } from './facilities.ts';
 import { checkPlacement } from './placement.ts';
+import {
+  ageOf,
+  builtIn,
+  categoryOf,
+  CONDITION_LABELS,
+  conditionOf,
+  dwellingsOf,
+  expansionFor,
+  expansionOf,
+  grantArea,
+  homeScore,
+  housingOf,
+  isMunicipal,
+  rehabOf,
+  sitesOf,
+  worksOn,
+} from './upgrades.ts';
 import { createMinimap } from '../ui/minimap.ts';
 import { createBudgetWindow, reportHtml } from '../ui/budget.ts';
 import { createLettersWindow } from '../ui/complaints.ts';
@@ -51,9 +70,9 @@ import { createPostbox, restoreLettersState, type Letter } from './complaints.ts
 import { escapeHtml, formatMoney, formatNumber } from '../ui/format.ts';
 import { createCalendar } from './calendar.ts';
 import { SERVICE_LABELS, createTreasury, debtOf, ibiOf, restoreEconomyState, sumOf, townProfile } from './economy.ts';
-import { createMunicipality, loadMunicipality } from './municipality.ts';
+import { createMunicipality, FACILITY_LABELS, loadMunicipality, type CensusEntry } from './municipality.ts';
 import { createSaveSlot } from './save.ts';
-import type { Hud } from '../ui/hud.ts';
+import type { FeatureInfo, Hud } from '../ui/hud.ts';
 import type { BuildingMeta, Municipality, WorldManifest } from '../shared/types.ts';
 import type { Mayor, SaveData } from './save.ts';
 import type { FacilityEffects, Ledger } from './economy.ts';
@@ -137,24 +156,31 @@ export const createGame = async ({
   municipality.setPopulation(treasury.state().population);
   let ended = false;
 
-  // The town hall's works, and the coverage of the services around the homes.
+  const calendar = createCalendar(isFiniteNumber(saved?.days) ? saved.days : 0);
+  const yearNow = (): number => calendar.date().getUTCFullYear();
+
+  // The town hall's works, the coverage of the services around the homes, and the state of the homes.
   const works = restoreFacilitiesState(saved?.facilities);
-  const censusServiceSites = censusSites(municipality.data);
-  const sitesNow = (): Site[] => {
-    const sites = [...censusServiceSites];
-    for (const facility of works.list) {
-      const type = typeOf(facility);
-      if (type.category && isOpen(facility)) sites.push({ x: facility.x, z: facility.z, category: type.category });
-    }
-    return sites;
-  };
+  const sitesNow = (): Site[] => sitesOf(municipality.data, works, yearNow());
   let coverage: CoverageResult = computeCoverage(municipality.data, municipality.residentsAt, sitesNow());
+  if (!works.conditionAware && works.satisfactionStart !== null) {
+    // Saved before run-down facilities reached less: the start moves with the new measure, so nothing is lost by loading.
+    const before = computeCoverage(municipality.data, municipality.residentsAt, sitesOf(municipality.data, works, yearNow(), false));
+    works.satisfactionStart += coverage.satisfaction - before.satisfaction;
+  }
+  works.conditionAware = true;
   works.satisfactionStart ??= coverage.satisfaction;
+  const housingNow = (): number => housingOf(municipality.data, works, municipality.residentsAt, yearNow());
+  let housing = housingNow();
+  works.housingStart ??= housing;
   const effectsNow = (): FacilityEffects => ({
     upkeep: upkeepOf(works),
     businessFloor: businessFloorOf(works),
-    satisfactionGain: coverage.satisfaction - (works.satisfactionStart ?? coverage.satisfaction),
+    satisfactionGain:
+      coverage.satisfaction - (works.satisfactionStart ?? coverage.satisfaction) +
+      CONDITION.HOUSING_WEIGHT * (housing - (works.housingStart ?? housing)),
     plannedWorks: plannedWorksOf(works),
+    energySaving: energySavingOf(works),
   });
   treasury.setFacilityEffects(effectsNow());
 
@@ -173,7 +199,6 @@ export const createGame = async ({
   chunkManager.setTerritory(territory);
   camera.setBounds(municipality.bounds);
 
-  const calendar = createCalendar(isFiniteNumber(saved?.days) ? saved.days : 0);
   if (isFiniteNumber(saved?.speed)) calendar.setSpeed(saved.speed);
   if (saved?.paused) calendar.setPaused(true);
 
@@ -233,6 +258,173 @@ export const createGame = async ({
   const nearOf = (bits: number): string[] =>
     COVERAGE.CATEGORIES.filter((_, index) => bits & (1 << index)).map((category) => category.name);
 
+  // ------------------------------------------------------------ improvements
+  /** Money free for new works: cash less what the works under way still owe. */
+  const freeFunds = (): number => treasury.state().cash - committedOf(works);
+  const blockedBy = (cost: number): string | null => (freeFunds() >= cost ? null : 'Falta dinero');
+
+  /**
+   * Residents within a radius who have no service of the category near
+   * today: what enlarging (or restoring) a facility there would add.
+   */
+  const uncoveredNear = (x: number, z: number, radius: number, category: CoverageCategoryId): number => {
+    const { buildings } = municipality.data;
+    const bit = 1 << CATEGORY_IDS.indexOf(category);
+    let total = 0;
+    for (let i = 0; i < buildings.ids.length; i += 1) {
+      if (coverage.covered[i] & bit || Math.hypot(buildings.x[i] - x, buildings.z[i] - z) > radius) continue;
+      total += municipality.residentsAt(i);
+    }
+    return total;
+  };
+  /** "llegaría a ≈ 1.200 vecinos más" or that nobody would gain. */
+  const reachText = (gain: number, verb: string): string =>
+    gain >= 1 ? `${verb} ≈ ${formatNumber(gain)} vecinos que hoy no tienen ninguno cerca` : 'todos sus vecinos ya tienen otro cerca: no ganarían nada';
+  /** The radius a category's facility has, enlarged or not. */
+  const radiusFor = (category: CoverageCategoryId, enlarged: boolean): number =>
+    (COVERAGE.CATEGORIES.find((entry) => entry.id === category)?.radius ?? 0) * (enlarged ? (expansionFor(category)?.reach ?? 1) : 1);
+
+  /** What can be done to a census building, and how it stands. */
+  const upgradesOf = (census: CensusEntry): Pick<FeatureInfo, 'age' | 'works' | 'owner' | 'actions'> => {
+    const { data } = municipality;
+    const year = yearNow();
+    const built = builtIn(data, census.index);
+    const years = ageOf(data, works, census.index, year);
+    const condition = years === null ? null : conditionOf(years);
+    const age = built !== null && years !== null && condition !== null
+      ? { built, years: year - built, condition: CONDITION_LABELS[condition], poor: condition === 'poor', renovated: works.renovated[census.index] ?? null }
+      : null;
+    const busy = worksOn(works, census.index);
+    const result: Pick<FeatureInfo, 'age' | 'works' | 'owner' | 'actions'> = {
+      age,
+      works: busy ? { label: busy.kind === 'grant' ? 'Rehabilitación con ayudas' : busy.label, monthsDone: busy.monthsDone, months: busy.months } : null,
+      owner: null,
+      actions: [],
+    };
+    if (busy) return result;
+    if (census.facility) {
+      if (!isMunicipal(census.facility, census.name)) {
+        result.owner = 'No es del ayuntamiento: lo gestiona el Gobierno de Cantabria, el Estado o una entidad privada.';
+        return result;
+      }
+      if (years !== null && years >= CONDITION.AGE_GOOD) {
+        const { cost, months } = rehabOf(census.floorArea);
+        const saving = census.floorArea * CONDITION.REHAB_SAVING_PER_M2;
+        const category = categoryOf(census.facility);
+        const enlarged = works.expanded.includes(census.index);
+        // A run-down facility reaches less: restored, it reaches its whole radius again.
+        const regained = condition === 'poor' && category
+          ? `; ${reachText(uncoveredNear(data.buildings.x[census.index], data.buildings.z[census.index], radiusFor(category, enlarged), category), 'vuelve a llegar a')}`
+          : '';
+        result.actions.push({
+          id: 'rehab',
+          label: 'Rehabilitar fachada y cubierta',
+          detail: `${formatMoney(cost)} · ${months} meses · ahorra ${formatMoney(saving)}/año en energía${regained}`,
+          blocked: blockedBy(cost),
+        });
+      }
+      const category = categoryOf(census.facility);
+      const expansion = expansionFor(category);
+      if (expansion && category && !works.expanded.includes(census.index)) {
+        const gain = uncoveredNear(data.buildings.x[census.index], data.buildings.z[census.index], radiusFor(category, true), category);
+        result.actions.push({
+          id: 'expand',
+          label: expansion.name,
+          detail: `${formatMoney(expansion.cost)} · ${expansion.months} meses · +${formatMoney(expansion.upkeep)}/año de mantenimiento · ${reachText(gain, 'llegaría a')}`,
+          blocked: blockedBy(expansion.cost),
+        });
+      }
+      return result;
+    }
+    if (census.residents > 0 && years !== null && years >= CONDITION.GRANT_AGE) {
+      const dwellings = dwellingsOf(data, census.index, census.residents);
+      const cost = dwellings * CONDITION.GRANT_PER_DWELLING;
+      result.actions.push({
+        id: 'grant',
+        label: 'Ayudas para rehabilitar este edificio',
+        detail: `${formatNumber(dwellings)} ${dwellings === 1 ? 'vivienda' : 'viviendas'} · ${formatMoney(cost)} · ${CONDITION.GRANT_MONTHS} meses`,
+        blocked: blockedBy(cost),
+      });
+      const area = grantArea(data, works, municipality.residentsAt, year, data.buildings.x[census.index], data.buildings.z[census.index], CONDITION.GRANT_RADIUS);
+      if (area.buildings.length > 1) {
+        const areaCost = area.dwellings * CONDITION.GRANT_PER_DWELLING;
+        result.actions.push({
+          id: 'grant-area',
+          label: `Ayudas para toda la zona (${CONDITION.GRANT_RADIUS} m)`,
+          detail: `${formatNumber(area.buildings.length)} edificios, ${formatNumber(area.dwellings)} viviendas · ${formatMoney(areaCost)} · ${CONDITION.GRANT_MONTHS} meses`,
+          blocked: blockedBy(areaCost),
+        });
+      }
+    }
+    return result;
+  };
+
+  /** Starts an improvement offered in the open record. */
+  const startUpgrade = (action: string): void => {
+    const census = selected ? municipality.building(selected.id) : null;
+    if (!census || worksOn(works, census.index)) return;
+    const { data } = municipality;
+    const x = data.buildings.x[census.index];
+    const z = data.buildings.z[census.index];
+    const title = census.name ?? (census.facility ? FACILITY_LABELS[census.facility] ?? 'edificio municipal' : 'edificio');
+    let started: Improvement | null = null;
+    if (action === 'rehab') {
+      const { cost, months } = rehabOf(census.floorArea);
+      if (blockedBy(cost)) return;
+      started = startImprovement(works, {
+        kind: 'rehab', label: `Rehabilitación: ${title}`, buildings: [census.index], facility: null, x, z, cost, months,
+        upkeep: 0, saving: Math.round(census.floorArea * CONDITION.REHAB_SAVING_PER_M2),
+      });
+    } else if (action === 'expand') {
+      const expansion = expansionFor(categoryOf(census.facility));
+      if (!expansion || blockedBy(expansion.cost)) return;
+      started = startImprovement(works, {
+        kind: 'expand', label: `${expansion.name} (${title})`, buildings: [census.index], facility: null, x, z,
+        cost: expansion.cost, months: expansion.months, upkeep: expansion.upkeep, saving: 0,
+      });
+    } else if (action === 'grant' || action === 'grant-area') {
+      const area = action === 'grant'
+        ? { buildings: [census.index], dwellings: dwellingsOf(data, census.index, census.residents) }
+        : grantArea(data, works, municipality.residentsAt, yearNow(), x, z, CONDITION.GRANT_RADIUS);
+      const cost = area.dwellings * CONDITION.GRANT_PER_DWELLING;
+      if (area.buildings.length === 0 || blockedBy(cost)) return;
+      started = startImprovement(works, {
+        kind: 'grant', label: action === 'grant' ? `Ayudas a la rehabilitación: ${title}` : `Ayudas a la rehabilitación: ${area.buildings.length} edificios`,
+        buildings: area.buildings, facility: null, x, z, cost, months: CONDITION.GRANT_MONTHS, upkeep: 0, saving: 0,
+      });
+    }
+    if (!started) return;
+    say(`Empiezan las obras: ${started.label}`, 'good');
+    worksChanged();
+    select(selected);
+    saveNow();
+  };
+  hud.onFeatureAction(startUpgrade);
+
+  /** For the year's report: the municipal buildings that need works, and the homes. */
+  const stockNote = (): string => {
+    const { data } = municipality;
+    const year = yearNow();
+    const names = new Map(data.buildings.names);
+    let poorPublic = 0;
+    for (const [index, facility] of data.buildings.facilities) {
+      if (!isMunicipal(facility, names.get(index) ?? null) || worksOn(works, index)) continue;
+      const age = ageOf(data, works, index, year);
+      if (age !== null && conditionOf(age) === 'poor') poorPublic += 1;
+    }
+    let poorResidents = 0;
+    let known = 0;
+    for (let i = 0; i < data.buildings.ids.length; i += 1) {
+      const people = municipality.residentsAt(i);
+      const age = people > 0 ? ageOf(data, works, i, year) : null;
+      if (age === null) continue;
+      known += people;
+      if (conditionOf(age) === 'poor') poorResidents += people;
+    }
+    const share = known > 0 ? poorResidents / known : 0;
+    return `<p class="window__note">Edificios: <b>${formatNumber(poorPublic)} municipales</b> necesitan rehabilitación, y el <b>${formatNumber(share * 100)} %</b> de los vecinos vive en casas de más de ${CONDITION.AGE_POOR} años. Rehabilítalos desde su ficha.</p>`;
+  };
+
   const select = (meta: BuildingMeta | null): void => {
     if (meta) worksCard.hide();
     selected = meta;
@@ -241,7 +433,8 @@ export const createGame = async ({
     // Public buildings are exempt from IBI.
     const ibi = census && !census.facility ? ibiOf(treasury.state(), census.kind, census.floorArea, census.residents) : null;
     const near = census && census.residents > 0 ? { near: nearOf(coverage.covered[census.index]), total: COVERAGE.CATEGORIES.length } : null;
-    hud.showFeature(meta ? { meta, census, ibi: ibi && ibi >= 1 ? ibi : null, coverage: near } : null);
+    const upgrades = census ? upgradesOf(census) : { age: null, works: null, owner: null, actions: [] };
+    hud.showFeature(meta ? { meta, census, ibi: ibi && ibi >= 1 ? ibi : null, coverage: near, ...upgrades } : null);
   };
   hud.onFeatureClosed(() => {
     selected = null;
@@ -261,8 +454,26 @@ export const createGame = async ({
   const showWorksCard = (id: number): void => {
     const facility = works.list.find((entry) => entry.id === id);
     if (!facility) return;
-    const radius = radiusOf(typeOf(facility));
-    worksCard.show({ facility, residents: radius !== null && isOpen(facility) ? residentsNear(facility.x, facility.z, radius) : null });
+    const type = typeOf(facility);
+    const reach = facility.expanded ? (expansionFor(type.category)?.reach ?? 1) : 1;
+    const radius = radiusOf(type);
+    const expansion = expansionFor(type.category);
+    const enlargement = expansionOf(works, facility);
+    worksCard.show({
+      facility,
+      residents: radius !== null && isOpen(facility) ? residentsNear(facility.x, facility.z, radius * reach) : null,
+      expansion: expansion && isOpen(facility)
+        ? {
+            name: expansion.name,
+            detail: `${formatMoney(expansion.cost)} · ${expansion.months} meses · +${formatMoney(expansion.upkeep)}/año de mantenimiento · ${
+              type.category ? reachText(uncoveredNear(facility.x, facility.z, radiusFor(type.category, true), type.category), 'llegaría a') : expansion.hint
+            }`,
+            progress: enlargement && enlargement.monthsDone < enlargement.months ? { done: enlargement.monthsDone, months: enlargement.months } : null,
+            finished: facility.expanded === true,
+            blocked: blockedBy(expansion.cost),
+          }
+        : null,
+    });
   };
 
   const selectFacility = (id: number): void => {
@@ -275,7 +486,10 @@ export const createGame = async ({
   // ------------------------------------------------------------------ works
   /** What the works and the coverage change: the accounts, the map layer, the minimap. */
   const worksChanged = ({ coverageToo = false }: { coverageToo?: boolean } = {}): void => {
-    if (coverageToo) coverage = computeCoverage(municipality.data, municipality.residentsAt, sitesNow());
+    if (coverageToo) {
+      coverage = computeCoverage(municipality.data, municipality.residentsAt, sitesNow());
+      housing = housingNow();
+    }
     treasury.setFacilityEffects(effectsNow());
     minimap.setWorks(works.list.map((facility) => ({ corners: cornersOfFacility(facility), open: isOpen(facility) })));
     if (coverageToo) applyLayer();
@@ -295,6 +509,18 @@ export const createGame = async ({
   };
 
   const worksCard = createWorksCard({
+    onExpand: (id) => {
+      const facility = works.list.find((entry) => entry.id === id);
+      const expansion = facility ? expansionFor(typeOf(facility).category) : null;
+      if (!facility || !expansion || facility.expanded || expansionOf(works, facility) || blockedBy(expansion.cost)) return;
+      const started = startImprovement(works, {
+        kind: 'expand', label: `${expansion.name} (${typeOf(facility).name})`, buildings: [], facility: facility.id,
+        x: facility.x, z: facility.z, cost: expansion.cost, months: expansion.months, upkeep: expansion.upkeep, saving: 0,
+      });
+      say(`Empiezan las obras: ${started.label}`, 'good');
+      worksChanged();
+      saveNow();
+    },
     onRemove: (id) => {
       const facility = removeFacility(works, id);
       if (!facility) return;
@@ -315,11 +541,39 @@ export const createGame = async ({
   const legend = createLayerLegend();
   const BINARY_COLORS = { covered: rampCss(1), missing: rampCss(0), nobody: '#4a4d48' };
 
+  /** The last layer: the buildings by age. */
+  const CONDITION_LAYER = CATEGORY_IDS.length + 2;
+  /** A building's age as a score for the layer: 1 new, 0 worn out; null if unknown. */
+  const ageScore = (index: number): number | null => {
+    const age = ageOf(municipality.data, works, index, yearNow());
+    return age === null ? null : homeScore(age);
+  };
+
   const applyLayer = (): void => {
     if (layerIndex === 0) {
       chunkManager.setLayer(null);
       legend.hide();
       minimap.setBuildingColors(null);
+      return;
+    }
+    if (layerIndex === CONDITION_LAYER) {
+      const { buildings } = municipality.data;
+      coverageLayer.drawBuildings(buildings.x, buildings.z, buildings.area, ageScore);
+      chunkManager.setLayer(coverageLayer.texture);
+      let poor = 0;
+      let known = 0;
+      for (let i = 0; i < buildings.ids.length; i += 1) {
+        const people = municipality.residentsAt(i);
+        const age = people > 0 ? ageOf(municipality.data, works, i, yearNow()) : null;
+        if (age === null) continue;
+        known += people;
+        if (conditionOf(age) === 'poor') poor += people;
+      }
+      legend.showCondition(known > 0 ? poor / known : 0);
+      minimap.setBuildingColors((index) => {
+        const score = ageScore(index);
+        return score === null ? BINARY_COLORS.nobody : rampCss(Math.round(score * 10) / 10);
+      });
       return;
     }
     const category: CoverageCategoryId | null = layerIndex === 1 ? null : CATEGORY_IDS[layerIndex - 2];
@@ -337,7 +591,7 @@ export const createGame = async ({
 
   const nextLayer = (): void => {
     if (ended) return;
-    layerIndex = (layerIndex + 1) % (CATEGORY_IDS.length + 2);
+    layerIndex = (layerIndex + 1) % (CATEGORY_IDS.length + 3);
     applyLayer();
   };
 
@@ -448,7 +702,24 @@ export const createGame = async ({
 
   // -------------------------------------------------------------- finances
   const budget = createBudgetWindow(treasury, { year: () => calendar.date().getUTCFullYear() });
-  const buildWindow = createBuildWindow({ funds: fundsNow, onChoose: startPlacing });
+  const buildWindow = createBuildWindow({
+    funds: fundsNow,
+    onChoose: startPlacing,
+    improvements: () =>
+      works.improvements
+        .filter((improvement) => improvement.monthsDone < improvement.months)
+        .map((improvement) => ({ id: improvement.id, label: improvement.label, done: improvement.monthsDone, months: improvement.months, cost: improvement.cost })),
+    onShowImprovement: (id) => {
+      const improvement = works.improvements.find((entry) => entry.id === id);
+      if (!improvement) return;
+      if (improvement.facility !== null) {
+        camera.lookAt(improvement.x, improvement.z);
+        selectFacility(improvement.facility);
+      } else {
+        goToBuilding(improvement.buildings[0]);
+      }
+    },
+  });
   const openWindow = (tab: BudgetTab): void => {
     if (ended || hud.isReportOpen()) return;
     hud.toggleHelp(false);
@@ -460,16 +731,18 @@ export const createGame = async ({
 
   /** The home a letter comes from: the camera goes there, and its record opens once its chunk is in. */
   let letterHome: { x: number; z: number; id: string; until: number } | null = null;
-  const showLetterHome = (letter: Letter): void => {
+  /** Takes the camera to a census building and opens its record. */
+  function goToBuilding(index: number | undefined): void {
     const { buildings } = municipality.data;
-    const x = buildings.x[letter.building];
-    const z = buildings.z[letter.building];
-    if (x === undefined) return;
+    if (index === undefined || buildings.x[index] === undefined) return;
+    const x = buildings.x[index];
+    const z = buildings.z[index];
     select(null);
     worksCard.hide();
     camera.lookAt(x, z);
-    letterHome = { x, z, id: buildings.ids[letter.building], until: clock + 8 };
-  };
+    letterHome = { x, z, id: buildings.ids[index], until: clock + 8 };
+  }
+  const showLetterHome = (letter: Letter): void => goToBuilding(letter.building);
   const lettersWindow = createLettersWindow({
     letters: () => letters,
     economy: () => treasury.state(),
@@ -541,7 +814,7 @@ export const createGame = async ({
 
   /** The month that just ended: its accounts, and what changed with them. */
   const settleMonth = (): void => {
-    const progress = advanceMonth(works);
+    const progress = advanceMonth(works, yearNow());
     const news = treasury.settleMonth({ investment: progress.investment, sales: progress.sales });
     for (const facility of progress.opened) {
       const type = typeOf(facility);
@@ -552,8 +825,17 @@ export const createGame = async ({
         say(`Llegan ≈ ${formatNumber(newcomers)} vecinos a las ${type.dwellings} viviendas protegidas`, 'good');
       }
     }
+    for (const improvement of progress.finished) {
+      if (improvement.kind === 'grant') {
+        const count = improvement.buildings.length;
+        say(count === 1 ? 'Rehabilitado un edificio con ayudas municipales' : `Rehabilitados ${count} edificios con ayudas municipales`, 'good');
+      }
+      else say(`Terminan las obras: ${improvement.label}`, 'good');
+    }
     municipality.setPopulation(treasury.state().population);
-    worksChanged({ coverageToo: progress.opened.length > 0 });
+    worksChanged({ coverageToo: progress.opened.length > 0 || progress.finished.length > 0 });
+    // The record shows the works' months and what the money allows.
+    if (selected) select(selected);
     for (const tier of news.tiersCrossed) {
       say(
         tier.up
@@ -577,7 +859,10 @@ export const createGame = async ({
       endGame();
       return;
     }
+    // A year older: buildings age, and run-down facilities reach less.
+    worksChanged({ coverageToo: true });
     let html = reportHtml(report);
+    html += stockNote();
     if (hadPendingTaxes) html += '<p class="window__note">Desde hoy rigen las nuevas ordenanzas fiscales.</p>';
     if (treasury.state().redYears > 0) {
       html += '<p class="window__warning">El año cierra con la caja en negativo. Si el próximo también, el Gobierno de Cantabria intervendrá el ayuntamiento.</p>';
@@ -794,7 +1079,7 @@ export const createGame = async ({
 
   return {
     /** Handles for the console while developing; nothing in the game uses them. */
-    debug: { gpu, scene, renderer, camera, chunkManager, calendar, municipality, treasury, works, letters, coverage: () => coverage, skipMonth, manifest, speeds: TIME.SPEEDS },
+    debug: { gpu, scene, renderer, camera, chunkManager, calendar, municipality, treasury, works, letters, goToBuilding, coverage: () => coverage, skipMonth, manifest, speeds: TIME.SPEEDS },
 
     /** Writes the current progress to the browser now. */
     save: saveNow,

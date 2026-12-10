@@ -78,6 +78,12 @@ const between = (text: string, open: string, close: string, from: number, until:
   return text.slice(contentStart, end);
 };
 
+/** A year from an ISO date ("1962-01-01T00:00:00"); undefined if there is none that makes sense. */
+export const yearOf = (date: string | null | undefined): number | undefined => {
+  const year = Number(date?.trim().slice(0, 4));
+  return Number.isInteger(year) && year >= 1000 && year <= new Date().getFullYear() ? year : undefined;
+};
+
 /** Rings of the largest polygon patch of a feature block, in UTM: exterior first. */
 const ringsOf = (block: string): number[][] => {
   let best: number[][] = [];
@@ -194,6 +200,7 @@ export const parseCatastroZip = (zip: Uint8Array, zone: number, metersPerLevel: 
       }),
       dwellings: numberIn(block, 'bu-ext2d:numberOfDwellings') ?? 0,
       floorArea: numberIn(block, 'bu-ext2d:value') ?? 0,
+      year: yearOf(between(block, '<bu-core2d:beginning', '</bu-core2d:beginning>', 0, block.length)),
     });
   }
   return buildings;

@@ -48,7 +48,7 @@
         <button type="button" class="toolbar__button" data-action="letters" title="Quejas de los vecinos (K)"><i data-icon="complaints"></i><span>Quejas</span><b class="toolbar__badge" id="letters-badge" hidden></b></button>
         <span class="toolbar__divider"></span>
         <button type="button" class="toolbar__button" data-action="build" title="Construir (B)"><i data-icon="build"></i><span>Construir</span></button>
-        <button type="button" class="toolbar__button" data-action="layers" title="Capa de cobertura (L)"><i data-icon="layers"></i><span>Capas</span></button>
+        <button type="button" class="toolbar__button" data-action="layers" title="Capas del mapa: cobertura y estado de los edificios (L)"><i data-icon="layers"></i><span>Capas</span></button>
       </nav>
 
       <div class="log" id="event-log"></div>
@@ -95,6 +95,7 @@
         <p class="feature__outside" id="feature-outside" hidden>Fuera de tu término municipal: aquí no gobiernas.</p>
         <div id="feature-coverage-row"><span>Servicios cerca</span><b id="feature-coverage">—</b></div>
         <p class="feature__covered" id="feature-covered"></p>
+        <section class="feature__upgrades" id="feature-upgrades" hidden></section>
         <p class="feature__id" id="feature-id"></p>
       </section>
 
@@ -211,7 +212,7 @@
             <div>
               <h3><i data-icon="build"></i>Obras</h3>
               <p><kbd>B</kbd> construir · <kbd>R</kbd> girar la obra</p>
-              <p><kbd>L</kbd> capa de cobertura de los servicios</p>
+              <p><kbd>L</kbd> capas: cobertura de los servicios y estado de los edificios</p>
               <p>Las obras se pagan cada mes mientras duran; después cuestan su mantenimiento</p>
             </div>
             <div>

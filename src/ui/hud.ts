@@ -18,7 +18,7 @@ import type { CensusEntry } from '../game/municipality.ts';
 import { FACILITY_LABELS, KIND_LABELS } from '../game/municipality.ts';
 import { formatLatLon } from '../shared/projection.ts';
 import type { BudgetTab } from './budget.ts';
-import { formatMoney } from './format.ts';
+import { escapeHtml, formatMoney } from './format.ts';
 import { hydrateIcons, icon } from './icons.ts';
 
 import type { BuildingMeta, WorldManifest } from '../shared/types.ts';
@@ -57,6 +57,31 @@ export type FeatureInfo = {
   ibi: number | null;
   /** Categories of service near it (src/game/coverage.ts), of how many; null if nobody lives there. */
   coverage: { near: string[]; total: number } | null;
+  /** Its age and state (src/game/upgrades.ts); null where the year is unknown. */
+  age: {
+    built: number;
+    /** Years since it was built (its state counts from its last rehabilitation). */
+    years: number;
+    condition: string;
+    poor: boolean;
+    renovated: number | null;
+  } | null;
+  /** Works going on in it. */
+  works: { label: string; monthsDone: number; months: number } | null;
+  /** Why the town hall cannot touch it, for a public building that is not its own. */
+  owner: string | null;
+  /** Improvements the town hall can start on it. */
+  actions: FeatureAction[];
+};
+
+/** An improvement offered in a building's record. */
+export type FeatureAction = {
+  id: string;
+  label: string;
+  /** Cost, months and what it does. */
+  detail: string;
+  /** Why it cannot start now ("Falta dinero"), or null. */
+  blocked: string | null;
 };
 
 /** Toolbar buttons that are not finance windows. */
@@ -168,6 +193,7 @@ export const createHud = () => {
     featureCovered: byId('feature-covered'),
     featureOutside: byId('feature-outside'),
     featureId: byId('feature-id'),
+    featureUpgrades: byId('feature-upgrades'),
     featureClose: byId('feature-close'),
     boot: byId('boot'),
     bootMessage: byId('boot-message'),
@@ -177,10 +203,37 @@ export const createHud = () => {
 
   let onSpeed: (choice: 'pause' | number) => void = () => {};
   let onFeatureClosed: () => void = () => {};
+  let onFeatureAction: (id: string) => void = () => {};
   let onWindow: (tab: BudgetTab) => void = () => {};
   let onAction: (action: ToolbarAction) => void = () => {};
   let onReportClosed: () => void = () => {};
   let onRestart: () => void = () => {};
+
+  /** Age, state, works and what can be done: the part of the record about improving it. */
+  const renderUpgrades = (feature: FeatureInfo): void => {
+    const { age, works, owner, actions } = feature;
+    const rows: string[] = [];
+    if (age) {
+      rows.push(`<div><span>Construido</span><b>${age.built <= 1900 ? 'antes de 1900' : age.built} · ${age.years} años</b></div>`);
+      const state = age.renovated ? `${age.condition} · rehabilitado en ${age.renovated}` : age.condition;
+      rows.push(`<div><span>Estado</span><b class="${age.poor ? 'is-bad' : ''}">${escapeHtml(state)}</b></div>`);
+    }
+    if (works) {
+      rows.push(`<p class="feature__works"><i data-icon="works"></i>${escapeHtml(works.label)}: ${works.monthsDone} de ${works.months} meses</p>`);
+      rows.push(`<div class="meter"><i style="width:${Math.round((works.monthsDone / works.months) * 100)}%"></i></div>`);
+    }
+    if (owner) rows.push(`<p class="feature__owner">${escapeHtml(owner)}</p>`);
+    for (const action of actions) {
+      rows.push(`
+        <button type="button" class="button feature__action" data-upgrade="${action.id}" ${action.blocked ? 'disabled' : ''}>
+          <b>${escapeHtml(action.label)}</b>
+          <small>${escapeHtml(action.blocked ? `${action.detail} · ${action.blocked}` : action.detail)}</small>
+        </button>`);
+    }
+    nodes.featureUpgrades.innerHTML = rows.join('');
+    nodes.featureUpgrades.hidden = rows.length === 0;
+    hydrateIcons(nodes.featureUpgrades);
+  };
 
   const hideFeature = (): void => {
     if (nodes.featurePanel.hidden) return;
@@ -189,6 +242,10 @@ export const createHud = () => {
   };
 
   nodes.featureClose.addEventListener('click', hideFeature);
+  nodes.featureUpgrades.addEventListener('click', (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-upgrade]');
+    if (button && !button.disabled) onFeatureAction(button.dataset.upgrade as string);
+  });
   nodes.helpClose.addEventListener('click', () => {
     nodes.help.hidden = true;
   });
@@ -254,6 +311,11 @@ export const createHud = () => {
     },
 
     /** Called when the building record closes (its button or Esc). */
+    /** A button of the record's improvements, by its action id. */
+    onFeatureAction: (handler: (id: string) => void): void => {
+      onFeatureAction = handler;
+    },
+
     onFeatureClosed: (handler: () => void): void => {
       onFeatureClosed = handler;
     },
@@ -375,6 +437,7 @@ export const createHud = () => {
         nodes.featureCovered.textContent = coverage.near.join(' · ');
       }
       nodes.featureOutside.hidden = census !== null;
+      renderUpgrades(feature);
       // Catastro buildings carry their cadastral reference; OSM ones their way or relation.
       nodes.featureId.textContent = meta.id.startsWith('c') ? `Ref. catastral ${meta.id.slice(1)}` : `OSM ${meta.id}`;
       nodes.featurePanel.hidden = false;

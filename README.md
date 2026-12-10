@@ -52,7 +52,7 @@ generada. Si falta, la pantalla de carga lo dice.
 | `B` | Construir: elegir un equipamiento y su sitio |
 | `R` / `Shift+R` | Girar la obra que colocas 15° |
 | Clic derecho | Cancelar la obra que colocas |
-| `L` | Capa de cobertura: todos los servicios, cada uno, ninguna |
+| `L` | Capas: cobertura de todos los servicios, de cada uno, estado de los edificios, ninguna |
 | `Esc` | Cerrar la ficha, la hacienda, la ayuda o cancelar la obra |
 | `F1` | Ver los controles (pausa el tiempo) |
 | `F3` | Datos técnicos: fps, chunks, GPU, posición |
@@ -101,9 +101,24 @@ Hoy están las **fases 1 a 3** del diseño ([docs/04-diseno-tycoon.md](docs/04-d
   industrial. Se colocan sobre suelo libre de tu término (ni edificios, ni calles, ni
   vías del tren, ni agua, ni demasiada pendiente); la silueta se pone verde o roja y dice
   por qué. Las obras duran meses y se pagan mes a mes; luego cuestan su mantenimiento.
+- **Mejoras de edificios**, desde la ficha de cada uno (clic). Cada edificio tiene su año
+  de construcción (del Catastro) y envejece con la partida; a los 50 años **necesita
+  rehabilitación**, como en la inspección técnica real.
+  - **Edificios municipales** (ayuntamiento, colegios públicos, bibliotecas,
+    polideportivos, centros cívicos...): **rehabilitar fachada y cubierta** ahorra
+    energía cada año, y un equipamiento envejecido llega a menos vecinos hasta que se
+    rehabilita. También se pueden **ampliar** (piscina cubierta, aulas y comedor, sala de
+    estudio, centro de día, zona infantil): llegan más lejos, cuestan más de mantener, y
+    la ficha dice a cuántos vecinos sin ese servicio llegaría.
+  - **Viviendas**: **ayudas a la rehabilitación** para un edificio de más de 40 años o
+    para toda la zona (200 m). Los vecinos valoran el estado de sus casas: un parque de
+    viviendas que envejece hace perder población poco a poco.
+  - Los centros de salud, los institutos o los colegios concertados no son del
+    ayuntamiento: la ficha lo dice y no ofrece obras.
 - **Cobertura y satisfacción** (`L`): cada servicio llega a un radio. La capa colorea el
   término según los servicios que cada casa tiene cerca, y la ficha de cada vivienda dice
-  cuáles. Si la satisfacción sube, el pueblo atrae vecinos.
+  cuáles. Si la satisfacción sube, el pueblo atrae vecinos. La última capa colorea los
+  edificios por su edad, de rojo (viejo) a verde (nuevo o rehabilitado).
 - **El minimapa** muestra el término entero con sus edificios por uso, tus obras y el
   trozo que ves; con la capa de cobertura activa, colorea las casas como ella.
 - **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.

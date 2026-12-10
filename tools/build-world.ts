@@ -433,8 +433,8 @@ const main = async () => {
   if (shapes.length === 0) shapes.push(wholeWorld(config.name, bounds, boundary, spawn));
   const details = new Map<string, BuildingDetails>();
   for (const building of features.buildings) {
-    if (building.facility || building.dwellings !== undefined) {
-      details.set(building.id, { facility: building.facility ?? null, dwellings: building.dwellings, floorArea: building.floorArea });
+    if (building.facility || building.dwellings !== undefined || building.year !== undefined) {
+      details.set(building.id, { facility: building.facility ?? null, dwellings: building.dwellings, floorArea: building.floorArea, year: building.year });
     }
   }
   const censuses = buildCensus(shapes, chunks.values(), details);
