@@ -34,6 +34,9 @@ import { CHUNK_FORMAT_VERSION, encodeChunk } from '../src/shared/chunk-codec.ts'
 import { createProjector } from '../src/shared/projection.ts';
 import { encodeRegionPack, REGION_PACK_VERSION, REGION_SIZE, regionOf } from '../src/shared/region-pack.ts';
 import { buildBoundary, simplifiedBoundary } from './lib/boundary.ts';
+import { buildCensus, summaryOf } from './lib/census.ts';
+import type { MunicipalityShape } from './lib/census.ts';
+import { createPolygonIndex } from '../src/shared/polygon-index.ts';
 import { loadElevation } from './lib/elevation.ts';
 import { chunkFeatures } from './lib/chunker.ts';
 import { isWantedRelation, isWantedWay, osmToFeatures } from './lib/osm-to-features.ts';
@@ -41,12 +44,14 @@ import { readOsmPbf } from './lib/pbf-reader.ts';
 import { generateSyntheticCity } from './lib/synthetic-city.ts';
 import { fetchOverpass } from './lib/overpass.ts';
 import type { Projector } from '../src/shared/projection.ts';
-import type { ChunkData, Municipality, WorldManifest } from '../src/shared/types.ts';
+import type { ChunkData, WorldBounds, WorldManifest } from '../src/shared/types.ts';
 import type { Boundary } from './lib/boundary.ts';
 import type { Features, OsmElement, Tags, WorldConfig } from './lib/osm-types.ts';
 
 /** Tolerance of the border outline the game receives, in meters. */
 const BOUNDARY_TOLERANCE = 8;
+/** Tolerance of each municipality's outline, in meters: drawn up close, so finer. */
+const MUNICIPALITY_TOLERANCE = 4;
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -110,7 +115,7 @@ const streetChunks = (chunks: Map<string, ChunkData>, chunkSize: number): Street
 
 /**
  * The street point nearest to a target where a game can start: on dry land,
- * inside the border (and `within`, if given) and outside every footprint, so
+ * inside the border and outside every footprint, so
  * never on a bridge and never inside a block.
  * @returns null when none of the nearby chunks has such a point
  */
@@ -119,7 +124,6 @@ const nearestStart = (
   chunkSize: number,
   target: { x: number; z: number },
   boundary: Boundary | null,
-  within?: (x: number, z: number) => boolean,
 ): { x: number; z: number } | null => {
   const distanceTo = (x: number, z: number): number => Math.hypot(x - target.x, z - target.z);
   const nearby = candidates
@@ -139,7 +143,6 @@ const nearestStart = (
 
   for (const { x, z, chunk } of points) {
     if (boundary && !boundary.index.contains(x, z)) continue;
-    if (within && !within(x, z)) continue;
     if (chunk.areas.some((area) => area.kind === 'water' && insideRing(area.ring, x, z))) continue;
     if (chunk.buildings.some((building) => insideRing(building.ring, x, z))) continue;
     return { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 };
@@ -171,32 +174,28 @@ const centreOfLargest = (rings: number[][]): { x: number; z: number } | null => 
 };
 
 /**
- * The municipalities a game can start in, for the start map.
+ * The municipalities a game can be played in.
  *
- * Each one is an OSM administrative relation of level 8. Its dot goes on its
- * capital (the `admin_centre` member, else its `label`, else the middle of
- * its land), and only municipalities whose dot falls inside the world's border
- * are kept: an extract also holds the neighbours across the border. Its start
- * is the street point nearest to that dot, inside the municipality.
+ * Each one is an OSM administrative relation of level 8 with an INE code. Its
+ * dot goes on its capital (the `admin_centre` member, else its `label`, else
+ * the middle of its land), and only municipalities whose dot falls inside the
+ * world's border are kept: an extract also holds the neighbours across it.
+ * Their outlines become the land the player governs.
  */
-const findMunicipalities = (
-  relations: OsmElement[],
-  candidates: StreetChunk[],
-  chunkSize: number,
-  projector: Projector,
-  boundary: Boundary | null,
-): Municipality[] => {
-  const result: Municipality[] = [];
+const findMunicipalities = (relations: OsmElement[], projector: Projector, boundary: Boundary | null): MunicipalityShape[] => {
+  const result: MunicipalityShape[] = [];
   for (const relation of relations) {
     const name = relation.tags?.name;
+    const ine = relation.tags?.['ine:municipio'];
     // Only real municipalities: shared land such as the Mancomunidad de
     // Campoo-Cabuérniga is level 8 too, but has no INE municipality code.
-    if (!name || !relation.tags?.['ine:municipio']) continue;
+    if (!name || !ine) continue;
     let shape: Boundary | null = null;
     try {
       shape = buildBoundary(relation, projector);
     } catch {
       // A neighbour cut by the extract: its outline does not close.
+      continue;
     }
     const members = relation.members ?? [];
     const anchor = members.find((member) => member.role === 'admin_centre' && member.lat !== undefined)
@@ -205,27 +204,41 @@ const findMunicipalities = (
     if (anchor) {
       const [x, z] = projector.toWorld(anchor.lat as number, anchor.lon as number);
       centre = { x, z };
-    } else if (shape) {
+    } else {
       centre = centreOfLargest(shape.outers);
     }
     if (!centre || (boundary && !boundary.index.contains(centre.x, centre.z))) continue;
 
-    const area = shape?.index;
-
-    const spawn =
-      nearestStart(candidates, chunkSize, centre, boundary, area ? (x, z) => area.contains(x, z) : undefined) ??
-      nearestStart(candidates, chunkSize, centre, boundary);
-    if (!spawn) continue;
     const population = Number(relation.tags?.population);
     result.push({
+      ine,
       name,
       x: Math.round(centre.x),
       z: Math.round(centre.z),
       population: Number.isFinite(population) && population > 0 ? population : null,
-      spawn,
+      index: shape.index,
+      boundary: simplifiedBoundary(shape, MUNICIPALITY_TOLERANCE),
     });
   }
   return result.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+};
+
+/**
+ * A world without municipalities (the synthetic city) is governed as one:
+ * the world's border, or its bounding box.
+ */
+const wholeWorld = (name: string, bounds: WorldBounds, boundary: Boundary | null, spawn: { x: number; z: number }): MunicipalityShape => {
+  const box = [bounds.minX, bounds.minZ, bounds.maxX, bounds.minZ, bounds.maxX, bounds.maxZ, bounds.minX, bounds.maxZ];
+  const rings = boundary ? simplifiedBoundary(boundary, MUNICIPALITY_TOLERANCE) : { outers: [box], inners: [] };
+  return {
+    ine: 'mundo',
+    name,
+    x: Math.round(spawn.x),
+    z: Math.round(spawn.z),
+    population: null,
+    index: boundary ? boundary.index : createPolygonIndex([box]),
+    boundary: rings,
+  };
 };
 
 /**
@@ -303,7 +316,7 @@ const loadFeatures = async (
       const vertices = boundary.outers.reduce((sum, ring) => sum + ring.length / 2, 0);
       console.log(`[aftermap] frontera: relación ${relation.id}, ${boundary.outers.length} anillos, ${vertices} vértices`);
     }
-    // Municipality outlines are only for the start map: kept out of the features.
+    // Municipality outlines become the land each game governs, not features to draw.
     const municipalities = osm.relationsWhere(isMunicipality);
     const elements = function* () {
       for (const element of osm.elements()) if (!(element.type === 'relation' && isMunicipality(element.tags ?? {}))) yield element;
@@ -399,9 +412,23 @@ const main = async () => {
     await writeFile(join(regionsDir, `${key}.pack`), pack);
   }
 
-  // Where a game can start: the default spawn, and one street per municipality.
+  // The default spawn (centre of the synthetic city), and the municipalities with their census.
   const starts = streetChunks(chunks, config.chunkSize);
-  const municipalities = findMunicipalities(municipalityRelations, starts, config.chunkSize, projector, boundary);
+  const spawn = nearestStart(starts, config.chunkSize, { x: 0, z: 0 }, boundary) ?? { x: 0, z: 0 };
+  const shapes = findMunicipalities(municipalityRelations, projector, boundary);
+  if (shapes.length === 0) shapes.push(wholeWorld(config.name, bounds, boundary, spawn));
+  const facilities = new Map<string, string>();
+  for (const building of features.buildings) if (building.facility) facilities.set(building.id, building.facility);
+  const censuses = buildCensus(shapes, chunks.values(), facilities);
+  const municipalitiesDir = join(outputDir, 'municipalities');
+  await mkdir(municipalitiesDir, { recursive: true });
+  let censusBytes = 0;
+  for (const census of censuses) {
+    const json = JSON.stringify(census);
+    censusBytes += json.length;
+    await writeFile(join(municipalitiesDir, `${census.ine}.json`), json, 'utf8');
+  }
+  const municipalities = censuses.map(summaryOf);
 
   const manifest: WorldManifest = {
     name: config.name,
@@ -420,7 +447,7 @@ const main = async () => {
     // The border the player cannot cross; absent for worlds without one.
     boundary: boundary ? simplifiedBoundary(boundary, BOUNDARY_TOLERANCE) : null,
     terrain: elevation ? { samples: elevation.samples, source: elevation.attribution } : null,
-    spawn: nearestStart(starts, config.chunkSize, { x: 0, z: 0 }, boundary) ?? { x: 0, z: 0 },
+    spawn,
     municipalities,
     stats,
   };
@@ -434,7 +461,7 @@ const main = async () => {
       `-> ${chunks.size} chunks de ${config.chunkSize} m en ${regions.size} regiones, ${format} ` +
       `(${mb(rawBytes)} MB, ${mb(packedBytes)} MB comprimido) en ${seconds} s`,
   );
-  console.log(`[aftermap] inicio por defecto: ${manifest.spawn.x.toFixed(1)}, ${manifest.spawn.z.toFixed(1)} · ${municipalities.length} municipios en el mapa de inicio`);
+  console.log(`[aftermap] inicio por defecto: ${manifest.spawn.x.toFixed(1)}, ${manifest.spawn.z.toFixed(1)} · ${municipalities.length} municipios con su censo (${mb(censusBytes)} MB)`);
   console.log(`[aftermap] salida: ${outputDir}`);
 };
 

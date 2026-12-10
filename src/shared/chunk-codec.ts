@@ -33,8 +33,8 @@
  *            pipeline rounds heights to the decimetre, so this is lossless.
  *
  * Strings (ids, kinds, names) are stored once and referenced by index: kinds
- * repeat in every feature, and ids are kept as strings because looting
- * remembers emptied buildings by them.
+ * repeat in every feature, and ids are kept as strings because the
+ * municipal census finds a clicked building by them.
  */
 
 import { chunkKey } from './chunks.ts';

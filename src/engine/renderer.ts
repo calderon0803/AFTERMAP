@@ -2,13 +2,13 @@
  * Renderer and scene setup (layer 1).
  *
  * Deliberately small: no post-processing, one directional light with a shadow
- * box that follows the player, and fog tied to the streaming radius so chunks
- * fade in instead of popping at the edge of the loaded area.
+ * box that follows the camera's focus and grows with the zoom, and a light fog
+ * past the far edge of the view.
  */
 
 import * as THREE from 'three';
 
-import { RENDER, STREAMING } from '../config/game.config.ts';
+import { CAMERA, RENDER } from '../config/game.config.ts';
 import { FOG_COLOR, SKY_COLOR } from '../world/palette.ts';
 
 /** Renderer strings of WebGL implementations that run on the CPU. */
@@ -29,7 +29,7 @@ export const detectGpu = (): { name: string, software: boolean } => {
   return { name: (angle ? angle[1] : raw).trim(), software: SOFTWARE_RENDERERS.test(raw) };
 };
 
-export const createRenderer = (canvas: HTMLCanvasElement, chunkSize: number) => {
+export const createRenderer = (canvas: HTMLCanvasElement) => {
   const gpu = detectGpu();
   const quality = gpu.software
     ? { maxPixelRatio: RENDER.SOFTWARE.PIXEL_RATIO, antialias: RENDER.SOFTWARE.ANTIALIAS, shadows: RENDER.SOFTWARE.SHADOWS }
@@ -51,23 +51,19 @@ export const createRenderer = (canvas: HTMLCanvasElement, chunkSize: number) => 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY_COLOR);
 
-  const viewDistance = STREAMING.LOAD_RADIUS * chunkSize;
-  scene.fog = new THREE.Fog(
-    FOG_COLOR,
-    viewDistance * RENDER.FOG_NEAR_FACTOR,
-    viewDistance * RENDER.FOG_FAR_FACTOR,
-  );
+  const fog = new THREE.Fog(FOG_COLOR, CAMERA.DISTANCE, CAMERA.DISTANCE * 2);
+  scene.fog = fog;
 
   const hemisphere = new THREE.HemisphereLight(0xb6c1c6, 0x45463d, 0.75);
   scene.add(hemisphere);
 
   const sun = new THREE.DirectionalLight(0xffeeda, 2.3);
   // Always a caster: whether shadows are drawn is shadowMap.enabled, which the
-  // player can toggle at runtime.
+  // player can toggle at runtime (F4).
   sun.castShadow = true;
   sun.shadow.mapSize.set(RENDER.SHADOW_MAP_SIZE, RENDER.SHADOW_MAP_SIZE);
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 600;
+  sun.shadow.camera.far = 3000;
   sun.shadow.camera.left = -RENDER.SHADOW_EXTENT;
   sun.shadow.camera.right = RENDER.SHADOW_EXTENT;
   sun.shadow.camera.top = RENDER.SHADOW_EXTENT;
@@ -81,7 +77,9 @@ export const createRenderer = (canvas: HTMLCanvasElement, chunkSize: number) => 
 
   // Low sun, roughly 27 degrees. A high sun drops its shadows behind the
   // buildings, where an isometric camera never sees them.
-  const sunOffset = new THREE.Vector3(-150, 110, -110);
+  // Far enough out that a mountain beside the focus still sits inside the
+  // shadow camera's depth range.
+  const sunOffset = new THREE.Vector3(-150, 110, -110).multiplyScalar(8);
 
   // The shadow camera's axes, as three builds them when it looks from the sun
   // at its target: z towards the sun, x and y across the shadow map.
@@ -90,15 +88,46 @@ export const createRenderer = (canvas: HTMLCanvasElement, chunkSize: number) => 
   const lightY = new THREE.Vector3().crossVectors(lightZ, lightX);
   const snapped = new THREE.Vector3();
 
+  let shadowExtent = RENDER.SHADOW_EXTENT;
+
   /**
-   * Keeps the shadow box around the player: shadow cost stays constant.
+   * Sizes the shadow box to the view and the fog to its far edge.
+   * The box grows in steps of a quarter, so a zoom does not resample every
+   * shadow on every frame, up to MAX_SHADOW_EXTENT: zoomed all the way out the
+   * edges of the view go without shadows rather than all of it going blurry.
+   * (Turning the caster off instead would recompile every shader.)
+   * @param viewSize camera frustum height, meters
+   * @param aspect width / height
+   */
+  const fitView = (viewSize: number, aspect: number): void => {
+    const wanted = Math.max(RENDER.SHADOW_EXTENT, viewSize * Math.max(1, aspect) * RENDER.SHADOW_EXTENT_PER_VIEW);
+    const step = RENDER.SHADOW_EXTENT * 0.25;
+    const extent = Math.min(RENDER.MAX_SHADOW_EXTENT, Math.ceil(wanted / step) * step);
+    if (extent !== shadowExtent) {
+      shadowExtent = extent;
+      sun.shadow.camera.left = -extent;
+      sun.shadow.camera.right = extent;
+      sun.shadow.camera.top = extent;
+      sun.shadow.camera.bottom = -extent;
+      // Required: three only rebuilds the shadow frustum from these values here.
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+    // Ground at the top of the screen lies deeper than the focus by
+    // half the view height times cot(pitch): the fog starts past it.
+    const reach = (viewSize / 2) / Math.tan(CAMERA.PITCH);
+    fog.near = CAMERA.DISTANCE + reach * RENDER.FOG_NEAR_FACTOR;
+    fog.far = CAMERA.DISTANCE + reach * RENDER.FOG_FAR_FACTOR;
+  };
+
+  /**
+   * Keeps the shadow box around the camera's focus: shadow cost stays constant.
    *
    * The box moves only in whole texels of the shadow map. Sliding it smoothly
    * re-samples every shadow edge each frame, and their stair steps shimmer
-   * while the player walks.
+   * while the camera pans.
    */
   const followSun = (target: THREE.Vector3) => {
-    const texel = (2 * RENDER.SHADOW_EXTENT) / sun.shadow.mapSize.x;
+    const texel = (2 * shadowExtent) / sun.shadow.mapSize.x;
     const snap = (value: number): number => Math.round(value / texel) * texel;
     snapped
       .copy(lightX)
@@ -118,5 +147,5 @@ export const createRenderer = (canvas: HTMLCanvasElement, chunkSize: number) => 
     camera.resize(window.innerWidth / window.innerHeight);
   };
 
-  return { renderer, scene, sun, followSun, resize, gpu };
+  return { renderer, scene, sun, followSun, fitView, resize, gpu };
 };

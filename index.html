@@ -10,19 +10,41 @@
     <canvas id="viewport"></canvas>
 
     <div id="ui">
-      <section class="panel panel--score" aria-label="Partida">
-        <div class="score" title="Infectados abatidos"><i data-icon="kills"></i><b id="stat-kills">0</b></div>
-        <div class="score" title="Edificios registrados"><i data-icon="looted"></i><b id="stat-looted">0</b></div>
-      </section>
+      <header class="panel topbar" aria-label="Municipio">
+        <div class="topbar__item topbar__place">
+          <i data-icon="townhall"></i>
+          <div><b id="town-name">—</b><small id="mayor-name">—</small></div>
+        </div>
+        <span class="topbar__divider"></span>
+        <div class="topbar__item" title="Fecha · Espacio pausa, 1 2 3 velocidad">
+          <i data-icon="calendar"></i>
+          <b id="game-date" class="time__date">—</b>
+          <div class="time" id="time-controls">
+            <button type="button" class="time__button" data-speed="pause" title="Pausa (Espacio)" aria-label="Pausa"><i data-icon="pause"></i></button>
+            <button type="button" class="time__button" data-speed="0" title="Velocidad normal (1)">×1</button>
+            <button type="button" class="time__button" data-speed="1" title="Velocidad doble (2)">×2</button>
+            <button type="button" class="time__button" data-speed="2" title="Velocidad cuádruple (3)">×4</button>
+          </div>
+        </div>
+        <span class="topbar__divider"></span>
+        <div class="topbar__item" id="population-item" title="Habitantes">
+          <i data-icon="population"></i><b id="town-population">—</b>
+        </div>
+        <div class="topbar__item" title="Edificios del término municipal">
+          <i data-icon="building"></i><b id="town-buildings">—</b>
+        </div>
+      </header>
 
       <div class="log" id="event-log"></div>
 
       <div class="top-right">
         <div class="panel panel--minimap">
-          <canvas id="minimap" width="190" height="190"></canvas>
+          <canvas id="minimap" width="200" height="200" aria-label="Mapa del término municipal: pulsa para ir a un sitio"></canvas>
           <p class="minimap__legend">
-            <i class="dot dot--you"></i>tú <i class="dot dot--zombie"></i>infectados
-            <i class="dot dot--home"></i>refugio
+            <span><i class="dot dot--residential"></i>vivienda</span>
+            <span><i class="dot dot--commercial"></i>comercio</span>
+            <span><i class="dot dot--industrial"></i>industria</span>
+            <span><i class="dot dot--civic"></i>equipamiento</span>
           </p>
         </div>
         <p id="world-attribution" class="attribution"></p>
@@ -37,135 +59,62 @@
         <div><span>Triángulos</span><b id="stat-triangles">—</b></div>
         <div><span>Draw calls</span><b id="stat-draws">—</b></div>
         <div><span>GPU</span><b id="stat-gpu" class="stat-gpu">—</b></div>
-        <div><span>Infectados</span><b id="stat-zombies">—</b></div>
+        <div><span>Vista</span><b id="stat-view">—</b></div>
         <div><span>Posición</span><b id="pos-world">—</b></div>
         <div><span>Geo</span><b id="pos-geo">—</b></div>
-        <div><span>Velocidad</span><b id="pos-speed">—</b></div>
         <div><span>Sombras</span><b>F4</b></div>
       </section>
 
-      <section class="panel panel--feature" id="feature-panel" hidden>
+      <section class="panel panel--feature" id="feature-panel" hidden aria-live="polite">
         <button type="button" id="feature-close" aria-label="Cerrar">×</button>
         <h2 id="feature-title">Edificio</h2>
-        <div><span>Id</span><b id="feature-id">—</b></div>
+        <p class="feature__use" id="feature-use"></p>
         <div><span>Uso</span><b id="feature-kind">—</b></div>
-        <div><span>Altura</span><b id="feature-height">—</b></div>
         <div><span>Plantas</span><b id="feature-levels">—</b></div>
-        <div><span>Superficie</span><b id="feature-area">—</b></div>
-        <div><span>Registro</span><b id="feature-loot">—</b></div>
+        <div><span>Planta (huella)</span><b id="feature-area">—</b></div>
+        <div><span>Superficie construida</span><b id="feature-floor">—</b></div>
+        <div id="feature-residents-row"><span>Vecinos</span><b id="feature-residents">—</b></div>
+        <p class="feature__outside" id="feature-outside" hidden>Fuera de tu término municipal: aquí no gobiernas.</p>
+        <p class="feature__id" id="feature-id"></p>
       </section>
 
-      <section class="panel panel--vitals" aria-label="Estado">
-        <div class="vital vital--health">
-          <div class="vital__head"><i data-icon="health" class="icon--health"></i><span>Salud</span><b id="vital-health">100</b></div>
-          <div class="bar bar--health"><i id="vital-health-bar"></i></div>
-          <div class="vital__armor" id="vital-armor" title="Lo que para tu equipo de cada golpe"><i data-icon="armor"></i><span id="armor-text">Sin protección</span></div>
-          <div class="vital__action" id="action-bandage" title="Vendas"><kbd>H</kbd><i data-icon="bandage"></i>vendarte<b id="count-bandage">0</b></div>
-        </div>
-        <div class="vital">
-          <div class="vital__head"><i data-icon="food" class="icon--food"></i><span>Hambre</span><b id="vital-hunger">100</b></div>
-          <div class="bar"><i id="vital-hunger-bar"></i></div>
-          <div class="vital__action" id="action-food" title="Comida"><kbd>C</kbd><i data-icon="food"></i>comer<b id="count-food">0</b></div>
-        </div>
-        <div class="vital">
-          <div class="vital__head"><i data-icon="water" class="icon--water"></i><span>Sed</span><b id="vital-thirst">100</b></div>
-          <div class="bar"><i id="vital-thirst-bar"></i></div>
-          <div class="vital__action" id="action-water" title="Agua"><kbd>B</kbd><i data-icon="water"></i>beber<b id="count-water">0</b></div>
-        </div>
-      </section>
-
-      <div class="bottom-centre">
-        <div class="prompt" id="prompt" hidden></div>
-        <div class="loot" id="loot-panel" hidden>
-          <div class="loot__label"><i data-icon="search"></i><span id="loot-label">—</span><b id="loot-remaining">—</b></div>
-          <div class="bar bar--loot"><i id="loot-bar"></i></div>
-        </div>
-        <div class="hotbar" id="weapon-slots" aria-label="Armas"></div>
-        <p class="hint"><kbd>F1</kbd> controles</p>
-      </div>
-
-      <div class="bottom-right">
-        <p class="shelter-chip" id="shelter-chip"><i data-icon="shelter"></i><span id="vital-shelter">Sin refugio</span></p>
-        <button type="button" class="pack-button" id="pack-button" title="Abrir la mochila (I)">
-          <i data-icon="backpack" class="pack-button__icon"></i>
-          <span class="pack-button__label">Mochila</span>
-          <b id="pack-count" class="pack__count">0/8</b>
-          <kbd>I</kbd>
-        </button>
-      </div>
-
-      <div class="overlay overlay--pack" id="pack-overlay" hidden>
-        <section class="panel pack" role="dialog" aria-labelledby="pack-title">
-          <header class="pack__header">
-            <h2 id="pack-title"><i data-icon="backpack"></i>Mochila <small id="pack-count-window" class="pack__count">0/8</small></h2>
-            <button type="button" class="pack__close" id="pack-close" aria-label="Cerrar">×</button>
-          </header>
-          <div class="pack__body">
-            <div class="pack__main">
-              <h3 class="pack__sub pack__sub--first"><i data-icon="armor"></i>Equipo <small>puesto no ocupa hueco</small></h3>
-              <div id="gear-list" class="gear"></div>
-              <h3 class="pack__sub"><i data-icon="backpack"></i>Mochila</h3>
-              <div id="inventory-list" class="inventory"></div>
-              <div id="stash-section" hidden>
-                <h3 class="pack__sub"><i data-icon="stash"></i>Baúl del refugio <small>sin límite</small></h3>
-                <div id="stash-list" class="inventory inventory--stash"></div>
-              </div>
-              <p id="stash-away" class="pack__away"><i data-icon="stash"></i>El baúl está en tu refugio: allí puedes guardar lo que no te quepa.</p>
-            </div>
-            <aside class="pack__detail" id="pack-detail"></aside>
-          </div>
-          <p class="pack__foot">Juego en pausa · <kbd>I</kbd> o <kbd>Esc</kbd> cerrar</p>
-        </section>
-      </div>
-
-      <div class="overlay overlay--pack" id="shelter-overlay" hidden>
-        <section class="panel pack shelter-window" role="dialog" aria-labelledby="shelter-title">
-          <header class="pack__header">
-            <h2 id="shelter-title"><i data-icon="shelter"></i>Refugio <small id="shelter-name" class="pack__count"></small></h2>
-            <button type="button" class="pack__close" id="shelter-close" aria-label="Cerrar">×</button>
-          </header>
-          <div id="shelter-body" class="shelter-window__body"></div>
-          <p class="pack__foot">Juego en pausa · <kbd>G</kbd> o <kbd>Esc</kbd> cerrar</p>
-        </section>
-      </div>
+      <p class="hint"><kbd>F1</kbd> controles · <kbd>Espacio</kbd> pausa</p>
 
       <div class="overlay" id="help-overlay" hidden>
         <section class="panel help" role="dialog" aria-labelledby="help-title">
           <h2 id="help-title">Controles <small class="help__paused">· juego en pausa</small></h2>
-          <p class="help__goal">
-            Sobrevive en la Cantabria real: registra edificios para encontrar comida, agua, vendas y
-            armas, y evita a los infectados. El ruido los atrae.
+          <p class="help__goal" id="help-goal">
+            Gobiernas un municipio real de Cantabria, con sus edificios, calles y montes. Recorre el
+            término, conoce a tus vecinos y prepárate: pronto llegarán las cuentas, las obras y las
+            elecciones.
           </p>
           <div class="help__groups">
             <div>
-              <h3><i data-icon="move"></i>Moverse</h3>
-              <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas · andar</p>
-              <p><kbd>Shift</kbd> correr</p>
-              <p><kbd>Espacio</kbd> saltar</p>
-            </div>
-            <div>
-              <h3><i data-icon="fight"></i>Luchar</h3>
-              <p><kbd>Clic izq.</kbd> atacar</p>
-              <p><kbd>1</kbd> cuerpo a cuerpo · <kbd>2</kbd> pistola · <kbd>3</kbd> escopeta · <kbd>4</kbd> rifle</p>
-              <p><kbd>R</kbd> recargar desde la mochila</p>
-              <p>Las armas de fuego gastan munición y hacen ruido</p>
-            </div>
-            <div>
-              <h3><i data-icon="survive"></i>Sobrevivir</h3>
-              <p><kbd>F</kbd> mantener junto a una fachada · registrar</p>
-              <p><kbd>H</kbd> vendarte · <kbd>C</kbd> comer · <kbd>B</kbd> beber</p>
-              <p><kbd>I</kbd> o <kbd>Tab</kbd> mochila (pausa): las armas también ocupan sitio</p>
-              <p><kbd>G</kbd> fortificar un edificio vacío como refugio; en él, <kbd>G</kbd> abre el refugio para mejorarlo y reparar la empalizada</p>
+              <h3><i data-icon="move"></i>Moverse por el mapa</h3>
+              <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas · desplazar</p>
+              <p><kbd>Shift</kbd> desplazar más rápido</p>
+              <p>Arrastrar con el ratón · desplazar</p>
+              <p>Clic en el minimapa · ir a ese sitio</p>
             </div>
             <div>
               <h3><i data-icon="camera"></i>Cámara</h3>
               <p><kbd>Q</kbd><kbd>E</kbd> girar</p>
               <p><kbd>Rueda</kbd> o <kbd>+</kbd><kbd>−</kbd> zoom</p>
-              <p><kbd>Clic der.</kbd> ver datos de un edificio</p>
+            </div>
+            <div>
+              <h3><i data-icon="calendar"></i>Tiempo</h3>
+              <p><kbd>Espacio</kbd> pausa</p>
+              <p><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> velocidad ×1, ×2, ×4</p>
+              <p>Un mes dura medio minuto a ×1</p>
+            </div>
+            <div>
+              <h3><i data-icon="click"></i>Edificios</h3>
+              <p><kbd>Clic</kbd> ver la ficha de un edificio: uso, plantas, superficie y vecinos</p>
+              <p><kbd>Esc</kbd> cerrar</p>
             </div>
           </div>
           <button type="button" id="help-close" class="button">Entendido</button>
-          <p class="help__foot"><kbd>F1</kbd> abre y cierra esta ayuda · <kbd>F3</kbd> datos técnicos</p>
+          <p class="help__foot"><kbd>F1</kbd> abre y cierra esta ayuda · <kbd>F3</kbd> datos técnicos · <kbd>F4</kbd> sombras</p>
           <p class="help__credits">
             Iconos de <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>
             (Lorc, Delapouite y otros autores), licencia
@@ -173,18 +122,12 @@
           </p>
         </section>
       </div>
-
-      <div class="dead" id="dead-overlay" hidden>
-        <i data-icon="kills" class="dead__icon"></i>
-        <h2>Te han alcanzado</h2>
-        <p id="dead-message">Reapareces en…</p>
-      </div>
     </div>
 
     <div id="start-map" class="start" hidden>
       <section class="start__box" aria-labelledby="start-title">
         <h1 id="start-title">AFTERMAP</h1>
-        <p class="start__lead">Elige el municipio de Cantabria donde empezar. Llegarás sin armas: solo tus puños.</p>
+        <p class="start__lead">Elige el municipio de Cantabria que vas a gobernar.</p>
         <div id="start-resume" class="start__resume" hidden>
           <span id="start-resume-info"></span>
           <button type="button" id="start-resume-button" class="button">Continuar partida</button>
@@ -192,6 +135,11 @@
         <div class="start__map">
           <canvas id="start-canvas" aria-label="Mapa de los municipios"></canvas>
           <div id="start-tooltip" class="start__tooltip" hidden></div>
+        </div>
+        <div class="start__mayor">
+          <input type="text" id="start-mayor-name" maxlength="40" autocomplete="off" placeholder="Tu nombre" aria-label="Tu nombre" />
+          <label><input type="radio" name="start-title" value="alcaldesa" checked /> Alcaldesa</label>
+          <label><input type="radio" name="start-title" value="alcalde" /> Alcalde</label>
         </div>
         <div class="start__pick">
           <select id="start-select" aria-label="Municipio"></select>

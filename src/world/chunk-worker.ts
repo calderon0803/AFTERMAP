@@ -9,7 +9,7 @@
  * A job may carry several chunks that sit next to each other in the pack (a
  * row of neighbours): they arrive in one request and are built one by one,
  * each posted as soon as it is ready. Jobs can be cancelled while their
- * request is in flight, when the player has already moved on.
+ * request is in flight, when the camera has already moved on.
  *
  * Messages in:
  *   { type: 'load', jobId, url, start, end, gzip, format, chunkSize,

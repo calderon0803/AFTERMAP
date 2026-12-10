@@ -125,8 +125,21 @@ cadenas. Es sin pérdida (el pipeline ya redondea al centímetro), ocupa ~37 % d
 decodifica en el worker. Con `--format json` se escriben en JSON legible, para depurar; el
 campo `format` del manifiesto le dice al juego cuál leer.
 
-El punto de aparición es el vértice de vial más cercano al origen del mundo: el jugador
-empieza en una calle, no dentro de un edificio.
+El punto por defecto del manifiesto (`spawn`) es el vértice de vial más cercano al origen
+del mundo; hoy solo lo usa la ciudad sintética para centrar su único municipio.
+
+### Municipios y censo
+
+Del extracto salen también las relaciones administrativas de nivel 8 con código INE: los
+municipios (`findMunicipalities` en `tools/build-world.ts`). Para cada uno,
+`tools/lib/census.ts` reparte los edificios ya troceados por el centro de su huella y
+escribe `public/world/municipalities/<INE>.json`: el término simplificado a 4 m y el censo
+por columnas (id de OSM, uso, huella, plantas, centro, nombres y servicios públicos que
+alberga, sacados de `amenity`, `building` y `leisure` por `facilityOf`). El manifiesto
+lista los municipios con su población y su caja, sin término ni censo. La población es la
+etiqueta `population` de OSM; si falta, se estima por superficie de vivienda con la
+densidad de los municipios que sí la tienen. Un mundo sin municipios (la ciudad sintética)
+sale como un único municipio, `mundo`, con la caja del mundo como término.
 
 ## Lo que falta
 
@@ -136,5 +149,5 @@ empieza en una calle, no dentro de un edificio.
 - **Huecos en áreas.** Las áreas (agua, parques) se quedan con su anillo exterior: una
   isla en un estanque se pinta como agua.
 - **Aceras y mobiliario.** Requieren offsets de polígono: ahí es donde entraría Turf.js.
-- **Servidor de chunks.** Cuando llegue el multijugador, PostGIS puede generar los chunks
-  bajo demanda en vez de servirlos como ficheros estáticos.
+- **Servicios en nodos.** El censo solo mira las etiquetas del propio edificio: una
+  farmacia o un consultorio mapeados como punto dentro de él no cuentan todavía.

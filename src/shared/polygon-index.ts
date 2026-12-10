@@ -1,7 +1,8 @@
 /**
  * Fast point-in-polygon for big outlines (a region's border: tens of thousands
  * of vertices). Shared by the pipeline, which tests every feature against the
- * border, and the game, which keeps the player and the horde inside it.
+ * border and each municipality, and the game, which asks whether a point is
+ * on the governed municipality's land.
  *
  * Even-odd ray casting along +X, but only against the edges that cross the
  * point's horizontal band: edges are bucketed into bands of `bandSize` meters

@@ -1,35 +1,31 @@
+/** Who governs: their name, and how the town hall addresses them. */
+export type Mayor = { name: string; title: 'alcalde' | 'alcaldesa' };
+
 /**
- * What a save holds. Every part is optional and checked again by its module's
- * restore(): a save can come from an older version or be edited by hand.
+ * What a save holds. Every part is checked again when it is read back: a save
+ * can come from an older version or be edited by hand.
  */
 export type SaveData = {
   version?: number;
   savedAt?: number;
-  position?: { x: number; z: number };
-  /** Where this game began, a random street of the world: back here when there is no shelter. */
-  start?: { x: number; z: number };
-  health?: number;
-  inventory?: {
-    items?: [string, number][];
-    weapons?: string[];
-    loaded?: [string, number][];
-    armor?: [string, number][];
-    worn?: { id: string; durability: number }[];
-    extraSlots?: number;
-    equipped?: string | null;
-  };
-  /** The shelter's chest. */
-  stash?: { id: string; count: number; loaded?: number; durability?: number }[];
-  looting?: { emptied?: string[]; searched?: number; leftovers?: [string, { id: string; count: number }[]][] };
-  needs?: { hunger?: number; thirst?: number };
-  shelter?: { id: string; label: string; door: { x: number; z: number } } | null;
+  /** INE code of the governed municipality, and its name for the start screen. */
+  ine?: string;
+  municipalityName?: string;
+  mayor?: Mayor;
+  /** Game days since taking office (TIME.START_DATE). */
+  days?: number;
+  /** Index into TIME.SPEEDS, and whether the clock was stopped. */
+  speed?: number;
+  paused?: boolean;
+  camera?: { x: number; z: number; zoom: number };
 };
 
 /**
  * Saved game, in localStorage.
  *
- * One slot per world: building ids only mean something for the world they came
- * from, so a save for the synthetic city must never be applied to the real one.
+ * One slot per world: municipality codes and building ids only mean something
+ * for the world they came from, so a save for the synthetic city must never be
+ * applied to the real one.
  * Storage can be missing or throw (private windows, blocked site data, a full
  * quota); the game then simply runs without saving.
  */
