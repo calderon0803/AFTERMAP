@@ -12,14 +12,13 @@
  *                can identify the real feature behind a wall
  *   - roads:     flat ribbons
  *   - areas:     chunk ground plus water / parks / paved surfaces
- *   - collision: a wall-only trimesh for Rapier (roofs are unreachable in v1)
  */
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { BUILDING_LOD } from '../config/game.config.ts';
-import type { BuildingMeta, BuildingTile, BuiltChunk, ChunkBuilding, ChunkCollision, ChunkData, ChunkRoad, FlatRing, MeshArrays } from '../shared/types.ts';
+import type { BuildingMeta, BuildingTile, BuiltChunk, ChunkBuilding, ChunkData, ChunkRoad, FlatRing, MeshArrays } from '../shared/types.ts';
 import {
   AREA_COLORS,
   BUILDING_COLORS,
@@ -27,13 +26,9 @@ import {
   ROOF_TINT,
   shadeVariationOf,
 } from './palette.ts';
-import { buildMapLayer } from '../shared/map-layer.ts';
 import { simplifyRing } from './ring-simplify.ts';
-import { createTerrainGrid, heightRange, pushDrapedPolygon, pushTerrainGrid, terrainTrimesh } from './terrain.ts';
+import { createTerrainGrid, heightRange, pushDrapedPolygon, pushTerrainGrid } from './terrain.ts';
 import type { TerrainGrid } from './terrain.ts';
-
-/** Building outlines on the minimap lose detail under this, in meters: a pixel is ~1 m there. */
-const MAP_SIMPLIFY = 0.5;
 
 /** On a slope walls go this far into the ground, so no gap shows on the downhill side. */
 const BURY_DEPTH = 0.5;
@@ -51,9 +46,8 @@ const buildingSpan = (building: ChunkBuilding, grid: TerrainGrid | null): { base
   return { base, top };
 };
 
-// Layer heights. Physics puts the character's feet at y = 0, so these stay
-// within a few centimetres of it: any more and the character looks sunk into
-// the asphalt. The ortho depth buffer separates them comfortably at 1 cm.
+// Layer heights, a few centimetres apart: the ortho depth buffer separates
+// them comfortably at 1 cm.
 const GROUND_Y = 0;
 const WATER_Y = 0.01;
 const AREA_Y = 0.02;
@@ -228,7 +222,7 @@ const buildBuildings = (
       name: building.name ?? null,
       height: building.h,
       levels: building.levels ?? null,
-      // Gameplay needs the footprint: looting time scales with floor space.
+      // The building's record shows its floor space.
       area: footprint.area,
       centre: footprint.centre,
     });
@@ -378,42 +372,6 @@ const buildAreas = (chunk: ChunkData, chunkSize: number, grid: TerrainGrid | nul
   return sink;
 };
 
-/**
- * Wall-only static trimesh for physics, relative to the chunk's corner: small
- * coordinates keep float32 precise however far the chunk is from the origin
- * (the physics body is placed at the corner, see physics-world.js).
- */
-const buildCollision = (buildings: ChunkBuilding[], corner: { x: number; z: number }, grid: TerrainGrid | null): ChunkCollision => {
-  const vertices = [];
-  const indices = [];
-
-  for (const building of buildings) {
-    const { base: baseY, top: topY } = buildingSpan(building, grid);
-    // Courtyard walls too: the outline alone would leave them walk-through.
-    for (const ring of [building.ring, ...(building.holes ?? [])]) {
-      const count = ring.length / 2;
-
-      for (let i = 0; i < count; i += 1) {
-        const j = (i + 1) % count;
-        const ax = ring[i * 2];
-        const az = ring[i * 2 + 1];
-        const bx = ring[j * 2];
-        const bz = ring[j * 2 + 1];
-        const base = vertices.length / 3;
-
-        const lax = ax - corner.x;
-        const laz = az - corner.z;
-        const lbx = bx - corner.x;
-        const lbz = bz - corner.z;
-        vertices.push(lax, baseY, laz, lbx, baseY, lbz, lbx, topY, lbz, lax, topY, laz);
-        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      }
-    }
-  }
-
-  return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices), corner };
-};
-
 const sinkToArrays = (sink: ReturnType<typeof createSink>): { position: Float32Array, normal: Float32Array, color: Float32Array } | null =>
   sink.position.length === 0
     ? null
@@ -448,16 +406,9 @@ export const buildChunkGeometry = (chunk: ChunkData, chunkSize: number): BuiltCh
     buildingTiles: tiles,
     roads: sinkToArrays(buildRoads(chunk.roads ?? [], grid)),
     areas: sinkToArrays(buildAreas(chunk, chunkSize, grid)),
-    collision: buildCollision(chunk.buildings ?? [], { x: chunk.cx * chunkSize, z: chunk.cz * chunkSize }, grid),
-    minimap: boxes,
-    map: buildMapLayer(chunk, (ring) => simplifyRing(ring, MAP_SIMPLIFY)),
+    footprints: boxes,
     meta,
-    ...(grid && chunk.terrain
-      ? {
-          terrain: { samples: grid.samples, heights: Float32Array.from(chunk.terrain.heights) },
-          terrainCollision: terrainTrimesh(grid),
-        }
-      : {}),
+    ...(grid && chunk.terrain ? { terrain: { samples: grid.samples, heights: Float32Array.from(chunk.terrain.heights) } } : {}),
   };
 };
 
@@ -478,11 +429,7 @@ export const transferablesOf = (built: BuiltChunk): ArrayBuffer[] => {
     if (!layer) continue;
     buffers.push(layer.position.buffer, layer.normal.buffer, layer.color.buffer);
   }
-  buffers.push(built.collision.vertices.buffer, built.collision.indices.buffer);
-  buffers.push(built.minimap.buffer);
-  const { map } = built;
-  buffers.push(map.areaPoints.buffer, map.areas.buffer, map.roadPoints.buffer, map.roads.buffer, map.buildingPoints.buffer, map.buildings.buffer);
+  buffers.push(built.footprints.buffer);
   if (built.terrain) buffers.push(built.terrain.heights.buffer);
-  if (built.terrainCollision) buffers.push(built.terrainCollision.vertices.buffer, built.terrainCollision.indices.buffer);
   return buffers as ArrayBuffer[];
 };

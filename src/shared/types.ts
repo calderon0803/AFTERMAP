@@ -6,8 +6,6 @@
  * last vertex of a ring not repeated.
  */
 
-import type { MapLayer } from './map-layer.ts';
-
 /** A flat [x, z, x, z, ...] array of world meters. */
 export type FlatRing = number[];
 
@@ -17,7 +15,7 @@ export type RoadKind = 'motorway' | 'primary' | 'secondary' | 'tertiary' | 'resi
 export type AreaKind = 'water' | 'green' | 'paved' | 'land';
 
 export type ChunkBuilding = {
-  /** OSM id ("w123", "r456-1"): looting remembers emptied buildings by it. */
+  /** OSM id ("w123", "r456-1"): the municipal census finds the building by it. */
   id: string;
   kind: string;
   name: string | null;
@@ -104,16 +102,49 @@ export type WorldManifest = {
   stats: WorldStats;
 };
 
-/** A municipality on the start map. */
+/** A municipality on the start map: what the player can govern. */
 export type Municipality = {
+  /** INE municipality code: names its census file (municipalities/<ine>.json). */
+  ine: string;
   name: string;
   /** Where its dot goes: its capital. */
   x: number;
   z: number;
-  /** Sizes the dot; null when OSM does not say. */
-  population: number | null;
-  /** Where a game started here begins: a street of its capital. */
-  spawn: { x: number; z: number };
+  /** Inhabitants: OSM's figure (from the INE), or estimated from its housing. */
+  population: number;
+  populationEstimated: boolean;
+  /** Bounding box of its land. */
+  bounds: WorldBounds;
+};
+
+/**
+ * Buildings of a municipality, column by column (one entry per building):
+ * the town hall's census. The simulation works on this, not on the chunks
+ * the camera happens to have loaded.
+ */
+export type CensusBuildings = {
+  /** OSM ids, as in the chunks: a clicked building is found by it. */
+  ids: string[];
+  /** Index into MunicipalityData.kinds. */
+  kind: number[];
+  /** Footprint, m². */
+  area: number[];
+  levels: number[];
+  /** Centre of the footprint, world meters (0.1 m). */
+  x: number[];
+  z: number[];
+  /** [building index, name] for the few that have one. */
+  names: [number, string][];
+  /** [building index, public service] (school, townhall...), from OSM tags. */
+  facilities: [number, string][];
+};
+
+/** public/world/municipalities/<ine>.json */
+export type MunicipalityData = Municipality & {
+  /** Its land, simplified: the camera and the player's actions stay inside. */
+  boundary: WorldBoundary;
+  kinds: string[];
+  buildings: CensusBuildings;
 };
 
 /** Typed arrays of one mesh, as the geometry builder produces them. */
@@ -144,27 +175,15 @@ export type BuildingTile = {
   lod: MeshArrays;
 };
 
-export type ChunkCollision = {
-  /** Relative to `corner` (floating origin, see src/physics/physics-world.ts). */
-  vertices: Float32Array;
-  indices: Uint32Array;
-  corner: { x: number; z: number };
-};
-
-/** A chunk turned into GPU and physics buffers by the worker. */
+/** A chunk turned into GPU buffers by the worker. */
 export type BuiltChunk = {
   key: string;
   buildingTiles: BuildingTile[];
   roads: MeshArrays | null;
   areas: MeshArrays | null;
-  collision: ChunkCollision;
   /** Footprint boxes [minX, minZ, maxX, maxZ] per building. */
-  minimap: Float32Array;
-  /** Streets and areas in 2D, for the minimap. */
-  map: MapLayer;
+  footprints: Float32Array;
   meta: BuildingMeta[];
   /** Relief, for heightAt() on the main thread; absent in flat worlds. */
   terrain?: { samples: number; heights: Float32Array };
-  /** Ground trimesh relative to collision.corner; absent in flat worlds (the slab is the ground). */
-  terrainCollision?: { vertices: Float32Array; indices: Uint32Array };
 };

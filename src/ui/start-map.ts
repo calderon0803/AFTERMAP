@@ -1,21 +1,24 @@
 /**
  * Start screen: a map of the world with a dot per municipality. The player
- * picks one and the game begins on a street of its capital. With a saved
- * game, the same screen offers to continue it instead.
+ * picks the one to govern, says their name and whether they are its alcalde
+ * or alcaldesa, and the game begins at its town hall. With a saved game, the
+ * same screen offers to continue it instead.
  *
  * Drawn on a 2D canvas from what the manifest already carries (the border
  * outline and the municipalities): nothing else is downloaded until the
  * player has chosen.
  */
 
+import { shortDateOf } from '../game/calendar.ts';
 import { createSaveSlot } from '../game/save.ts';
+import type { Mayor } from '../game/save.ts';
 import type { Municipality, WorldManifest } from '../shared/types.ts';
 
-/** What the player chose: a new game at a municipality, or the saved game (start null). */
-export type StartChoice = { start: { x: number; z: number } | null; name: string | null };
+/** What the player chose: a new game in a municipality, or the saved game (null). */
+export type StartChoice = { municipality: Municipality; mayor: Mayor } | null;
 
 /**
- * Only municipalities this big can be started in: a handful of real towns
+ * Only municipalities this big can be governed: a handful of real towns
  * instead of every village, so the map reads as a choice and not as a cloud
  * of dots. A world whose municipalities are all smaller keeps them all,
  * rather than leaving the player with nowhere to begin.
@@ -29,7 +32,7 @@ const PADDING = 14;
 const PICK_SLACK = 6;
 
 const dotRadius = (municipality: Municipality): number =>
-  Math.min(10, 2.5 + Math.sqrt(municipality.population ?? 0) / 55);
+  Math.min(10, 2.5 + Math.sqrt(municipality.population) / 55);
 
 /** "hace 5 min", "hace 3 h", "ayer"... */
 const ago = (timestamp: number): string => {
@@ -49,7 +52,7 @@ const byId = <T extends HTMLElement>(id: string): T => {
 };
 
 /**
- * Shows the start map until the player picks where to begin.
+ * Shows the start map until the player picks what to govern (or to continue).
  */
 export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
   const overlay = byId('start-map');
@@ -60,10 +63,11 @@ export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
   const resume = byId('start-resume');
   const resumeInfo = byId('start-resume-info');
   const resumeButton = byId<HTMLButtonElement>('start-resume-button');
+  const mayorName = byId<HTMLInputElement>('start-mayor-name');
 
   const context = canvas.getContext('2d') as CanvasRenderingContext2D;
   const all = manifest.municipalities ?? [];
-  const startable = all.filter((municipality) => (municipality.population ?? 0) >= MIN_START_POPULATION);
+  const startable = all.filter((municipality) => municipality.population >= MIN_START_POPULATION);
   const municipalities = startable.length > 0 ? startable : all;
   const rings = manifest.boundary ? [...manifest.boundary.outers, ...manifest.boundary.inners] : [];
   const saved = createSaveSlot(manifest).load();
@@ -87,7 +91,12 @@ export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
     maxZ = Math.max(maxZ, z);
   };
   for (const ring of manifest.boundary?.outers ?? []) for (let i = 0; i < ring.length; i += 2) extend(ring[i], ring[i + 1]);
-  if (!Number.isFinite(minX)) for (const municipality of municipalities) extend(municipality.x, municipality.z);
+  if (!Number.isFinite(minX)) {
+    for (const { bounds } of municipalities) {
+      extend(bounds.minX, bounds.minZ);
+      extend(bounds.maxX, bounds.maxZ);
+    }
+  }
 
   let scale = 1;
   let cssWidth = 0;
@@ -140,8 +149,8 @@ export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
     context.textBaseline = 'middle';
     const active = [selected, hovered].filter((municipality): municipality is Municipality => municipality !== null);
     const towns = municipalities
-      .filter((municipality) => (municipality.population ?? 0) >= LABEL_POPULATION && !active.includes(municipality))
-      .sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
+      .filter((municipality) => municipality.population >= LABEL_POPULATION && !active.includes(municipality))
+      .sort((a, b) => b.population - a.population);
     const placed: { left: number; top: number; right: number; bottom: number }[] = [];
     for (const municipality of [...active, ...towns]) {
       const [sx, sy] = toScreen(municipality.x, municipality.z);
@@ -196,14 +205,14 @@ export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
   };
 
   const populationText = (municipality: Municipality): string =>
-    municipality.population ? ` · ${municipality.population.toLocaleString('es-ES')} hab.` : '';
+    ` · ${municipality.population.toLocaleString('es-ES')} hab.${municipality.populationEstimated ? ' (estimado)' : ''}`;
 
   const choose = (municipality: Municipality | null): void => {
     selected = municipality;
     select.value = municipality ? municipality.name : '';
     go.disabled = municipality === null;
     go.classList.remove('is-armed');
-    go.textContent = municipality ? `Empezar en ${municipality.name}` : 'Elige un municipio';
+    go.textContent = municipality ? `Gobernar ${municipality.name}` : 'Elige un municipio';
     draw();
   };
 
@@ -214,9 +223,10 @@ export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
     ...municipalities.map((municipality) => new Option(`${municipality.name}${populationText(municipality)}`, municipality.name)),
   );
 
-  if (saved) {
-    const searched = saved.looting?.searched ?? 0;
-    resumeInfo.textContent = `Partida guardada ${ago(saved.savedAt ?? 0)} · ${searched} ${searched === 1 ? 'edificio registrado' : 'edificios registrados'}`;
+  const savedTown = saved?.ine ? all.find((municipality) => municipality.ine === saved.ine) : undefined;
+  if (saved && savedTown) {
+    const who = saved.mayor ? `${saved.mayor.title === 'alcalde' ? 'Alcalde' : 'Alcaldesa'} ${saved.mayor.name}` : 'Tu partida';
+    resumeInfo.textContent = `${who} de ${savedTown.name} · ${shortDateOf(saved.days ?? 0)} · guardada ${ago(saved.savedAt ?? 0)}`;
     resume.hidden = false;
   }
 
@@ -255,21 +265,30 @@ export const chooseStart = (manifest: WorldManifest): Promise<StartChoice> => {
       choose(municipalities.find((municipality) => municipality.name === select.value) ?? null);
     });
 
+    mayorName.addEventListener('input', () => mayorName.classList.remove('is-missing'));
+
     go.addEventListener('click', () => {
       if (!selected) return;
-      // A new game replaces the saved one: the first click only arms it.
-      if (saved && !go.classList.contains('is-armed')) {
-        go.classList.add('is-armed');
-        go.textContent = `¿Borrar la partida y empezar en ${selected.name}?`;
+      const name = mayorName.value.trim().replace(/\s+/g, ' ');
+      if (!name) {
+        mayorName.classList.add('is-missing');
+        mayorName.focus();
         return;
       }
-      finish({ start: selected.spawn, name: selected.name });
+      // A new game replaces the saved one: the first click only arms it.
+      if (savedTown && !go.classList.contains('is-armed')) {
+        go.classList.add('is-armed');
+        go.textContent = `¿Borrar la partida y gobernar ${selected.name}?`;
+        return;
+      }
+      const title = document.querySelector<HTMLInputElement>('input[name="start-title"]:checked')?.value === 'alcalde' ? 'alcalde' : 'alcaldesa';
+      finish({ municipality: selected, mayor: { name, title } });
     });
-    resumeButton.addEventListener('click', () => finish({ start: null, name: null }));
+    resumeButton.addEventListener('click', () => finish(null));
 
     overlay.hidden = false;
     layout();
     window.addEventListener('resize', layout);
-    (saved ? resumeButton : select).focus();
+    (savedTown ? resumeButton : mayorName).focus();
   });
 };

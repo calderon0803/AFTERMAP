@@ -1,54 +1,32 @@
 /**
- * Minimap.
+ * Minimap: the whole municipality at a glance.
  *
- * Draws what the chunk manager already has in memory: the ground of the loaded
- * chunks, their areas (paved, parks, water), their streets and the outlines of
- * their buildings. No second data source, no extra download. North is up
- * and fixed, regardless of camera yaw, which is what a map is for.
+ * Its land, every building of its census as a dot sized by its footprint and
+ * coloured by its use, and the patch of ground the camera shows. North is up,
+ * whatever the camera's yaw. Clicking or dragging on it moves the camera there.
  *
- * Shapes of one kind go into a single path and are filled or stroked once:
- * a few dozen canvas calls per redraw instead of one per street.
+ * The map itself never changes, so it is drawn once to an offscreen canvas;
+ * a redraw only copies it and outlines the view.
  */
 
 import { MINIMAP } from '../config/game.config.ts';
-import { MAP_AREA_KINDS, MAP_ROAD_KINDS } from '../shared/map-layer.ts';
-import type { MinimapChunk } from '../shared/map-layer.ts';
-import type { WorldBoundary } from '../shared/types.ts';
+import type { MunicipalityData } from '../shared/types.ts';
 
-const { RANGE, REDRAW_INTERVAL } = MINIMAP;
-
-/** Beyond the world, and where chunks have not loaded yet. */
 const VOID_COLOR = '#14171a';
-const GROUND_COLOR = '#262a28';
-const AREA_STYLES: Record<(typeof MAP_AREA_KINDS)[number], string> = {
-  land: GROUND_COLOR,
-  paved: '#2f3132',
-  green: '#2d3a27',
-  water: '#28465a',
+const LAND_COLOR = '#2a2f2b';
+const EDGE_COLOR = '#f2c14e';
+const VIEW_COLOR = 'rgba(240, 236, 224, 0.9)';
+const KIND_COLORS: Record<string, string> = {
+  residential: '#b9ad92',
+  commercial: '#7fa3c4',
+  industrial: '#8d7f6c',
+  civic: '#e0b45c',
+  other: '#8f8a7f',
 };
-/**
- * Per road kind: drawn width in meters (a bit under the real one, so streets
- * do not swallow the blocks), the least it shrinks to in pixels, and colour.
- */
-const ROAD_STYLES: Record<(typeof MAP_ROAD_KINDS)[number], { meters: number; minPx: number; color: string }> = {
-  footway: { meters: 1.5, minPx: 0.8, color: 'rgba(150, 144, 128, 0.5)' },
-  service: { meters: 3, minPx: 1, color: '#4f4f4b' },
-  residential: { meters: 5, minPx: 1.5, color: '#66655f' },
-  tertiary: { meters: 6, minPx: 1.8, color: '#7a776e' },
-  secondary: { meters: 7, minPx: 2.2, color: '#9a8a68' },
-  primary: { meters: 8, minPx: 2.6, color: '#b08f5a' },
-  motorway: { meters: 11, minPx: 3, color: '#c4824a' },
-};
-const BUILDING_FILL = '#8d877a';
-const BUILDING_EDGE = 'rgba(20, 23, 26, 0.55)';
+/** Margin around the land, CSS pixels. */
+const PADDING = 6;
 
-const LAND = MAP_AREA_KINDS.indexOf('land');
-
-/**
- * @param [boundary] the world's border
- */
-export const createMinimap = (canvas: HTMLCanvasElement, chunkSize: number, boundary: WorldBoundary | null = null) => {
-  const borderRings = boundary ? [...boundary.outers, ...boundary.inners] : [];
+export const createMinimap = (canvas: HTMLCanvasElement, municipality: MunicipalityData, onJump: (x: number, z: number) => void) => {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('El navegador no ofrece canvas 2D para el minimapa');
   const size = canvas.width;
@@ -59,186 +37,120 @@ export const createMinimap = (canvas: HTMLCanvasElement, chunkSize: number, boun
   canvas.style.height = `${size}px`;
   canvas.width = Math.round(size * pixelRatio);
   canvas.height = Math.round(size * pixelRatio);
-  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-  context.lineCap = 'round';
-  context.lineJoin = 'round';
 
-  const scale = size / (RANGE * 2);
-  let sinceRedraw = REDRAW_INTERVAL;
+  const { bounds } = municipality;
+  const spanX = Math.max(1, bounds.maxX - bounds.minX);
+  const spanZ = Math.max(1, bounds.maxZ - bounds.minZ);
+  const scale = (size - PADDING * 2) / Math.max(spanX, spanZ);
+  // Centred: a long, thin municipality leaves bands on two sides.
+  const offsetX = (size - spanX * scale) / 2;
+  const offsetY = (size - spanZ * scale) / 2;
+  const toScreenX = (x: number): number => offsetX + (x - bounds.minX) * scale;
+  const toScreenY = (z: number): number => offsetY + (z - bounds.minZ) * scale;
+  const toWorld = (sx: number, sy: number): [number, number] => [bounds.minX + (sx - offsetX) / scale, bounds.minZ + (sy - offsetY) / scale];
 
-  const update = (
-    dt: number,
-    player: { x: number; z: number },
-    facing: number,
-    chunks: MinimapChunk[],
-    zombies: { x: number; z: number }[] = [],
-    shelter: { x: number; z: number } | null = null,
-  ): void => {
+  // ----------------------------------------------------------- the map, once
+  const base = document.createElement('canvas');
+  base.width = canvas.width;
+  base.height = canvas.height;
+  const baseContext = base.getContext('2d') as CanvasRenderingContext2D;
+  baseContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  baseContext.fillStyle = VOID_COLOR;
+  baseContext.fillRect(0, 0, size, size);
+
+  const tracePath = (): void => {
+    baseContext.beginPath();
+    for (const ring of [...municipality.boundary.outers, ...municipality.boundary.inners]) {
+      baseContext.moveTo(toScreenX(ring[0]), toScreenY(ring[1]));
+      for (let i = 2; i < ring.length; i += 2) baseContext.lineTo(toScreenX(ring[i]), toScreenY(ring[i + 1]));
+      baseContext.closePath();
+    }
+  };
+  tracePath();
+  baseContext.fillStyle = LAND_COLOR;
+  baseContext.fill('evenodd');
+
+  // Buildings grouped by use: one fill per colour.
+  const { buildings, kinds } = municipality;
+  kinds.forEach((kind, kindIndex) => {
+    baseContext.beginPath();
+    for (let i = 0; i < buildings.ids.length; i += 1) {
+      if (buildings.kind[i] !== kindIndex) continue;
+      const side = Math.max(1 / pixelRatio, Math.sqrt(buildings.area[i]) * scale);
+      baseContext.rect(toScreenX(buildings.x[i]) - side / 2, toScreenY(buildings.z[i]) - side / 2, side, side);
+    }
+    baseContext.fillStyle = KIND_COLORS[kind] ?? KIND_COLORS.other;
+    baseContext.fill();
+  });
+
+  tracePath();
+  baseContext.strokeStyle = EDGE_COLOR;
+  baseContext.lineWidth = 1.2;
+  baseContext.lineJoin = 'round';
+  baseContext.stroke();
+
+  // ------------------------------------------------------------ every redraw
+  let sinceRedraw = MINIMAP.REDRAW_INTERVAL;
+
+  /**
+   * @param view the ground the camera shows, as four corners in world meters
+   */
+  const update = (dt: number, view: { x: number; z: number }[]): void => {
     sinceRedraw += dt;
-    if (sinceRedraw < REDRAW_INTERVAL) return;
+    if (sinceRedraw < MINIMAP.REDRAW_INTERVAL) return;
     sinceRedraw = 0;
 
-    const toScreenX = (x: number): number => (x - player.x) * scale + size / 2;
-    const toScreenY = (z: number): number => (z - player.z) * scale + size / 2;
-
-    context.fillStyle = VOID_COLOR;
-    context.fillRect(0, 0, size, size);
-
-    // Only chunks that reach into the map; the rest of the loaded ring is off screen.
-    const visible = chunks.filter((chunk) => {
-      const x = chunk.cx * chunkSize;
-      const z = chunk.cz * chunkSize;
-      return x + chunkSize > player.x - RANGE && x < player.x + RANGE && z + chunkSize > player.z - RANGE && z < player.z + RANGE;
-    });
-
-    // Ground: the whole chunk, except where the border cuts it, which brings
-    // its own land polygons (drawn as areas).
-    context.fillStyle = GROUND_COLOR;
-    for (const chunk of visible) {
-      const areas = chunk.map?.areas;
-      let cut = false;
-      if (areas) for (let i = 2; i < areas.length; i += 3) if (areas[i] === LAND) cut = true;
-      if (cut) continue;
-      // Half a pixel of overlap: no seams between neighbouring chunks.
-      const x = toScreenX(chunk.cx * chunkSize) - 0.5;
-      const y = toScreenY(chunk.cz * chunkSize) - 0.5;
-      context.fillRect(x, y, chunkSize * scale + 1, chunkSize * scale + 1);
-    }
-
-    MAP_AREA_KINDS.forEach((kind, kindIndex) => {
-      context.beginPath();
-      let any = false;
-      for (const chunk of visible) {
-        const map = chunk.map;
-        if (!map) continue;
-        const { areas, areaPoints } = map;
-        for (let i = 0; i < areas.length; i += 3) {
-          if (areas[i + 2] !== kindIndex) continue;
-          const first = areas[i];
-          const count = areas[i + 1];
-          context.moveTo(toScreenX(areaPoints[first * 2]), toScreenY(areaPoints[first * 2 + 1]));
-          for (let k = 1; k < count; k += 1) {
-            const p = (first + k) * 2;
-            context.lineTo(toScreenX(areaPoints[p]), toScreenY(areaPoints[p + 1]));
-          }
-          context.closePath();
-          any = true;
-        }
-      }
-      if (!any) return;
-      context.fillStyle = AREA_STYLES[kind];
-      context.fill();
-    });
-
-    MAP_ROAD_KINDS.forEach((kind, kindIndex) => {
-      context.beginPath();
-      let any = false;
-      for (const chunk of visible) {
-        const map = chunk.map;
-        if (!map) continue;
-        const { roads, roadPoints } = map;
-        for (let i = 0; i < roads.length; i += 3) {
-          if (roads[i + 2] !== kindIndex) continue;
-          const first = roads[i];
-          const count = roads[i + 1];
-          context.moveTo(toScreenX(roadPoints[first * 2]), toScreenY(roadPoints[first * 2 + 1]));
-          for (let k = 1; k < count; k += 1) {
-            const p = (first + k) * 2;
-            context.lineTo(toScreenX(roadPoints[p]), toScreenY(roadPoints[p + 1]));
-          }
-          any = true;
-        }
-      }
-      if (!any) return;
-      const style = ROAD_STYLES[kind];
-      context.lineWidth = Math.max(style.minPx, style.meters * scale);
-      context.strokeStyle = style.color;
-      context.stroke();
-    });
-
-    // Buildings: every outline and courtyard in one path. Rings wind by role
-    // (see map-layer.ts), so a nonzero fill empties courtyards only. A thin
-    // dark edge separates buildings that share a wall.
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.drawImage(base, 0, 0);
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    if (view.length < 3) return;
     context.beginPath();
-    for (const chunk of visible) {
-      const map = chunk.map;
-      if (!map) continue;
-      const { buildings, buildingPoints } = map;
-      for (let i = 0; i < buildings.length; i += 2) {
-        const first = buildings[i];
-        const count = buildings[i + 1];
-        context.moveTo(toScreenX(buildingPoints[first * 2]), toScreenY(buildingPoints[first * 2 + 1]));
-        for (let k = 1; k < count; k += 1) {
-          const p = (first + k) * 2;
-          context.lineTo(toScreenX(buildingPoints[p]), toScreenY(buildingPoints[p + 1]));
-        }
-        context.closePath();
-      }
-    }
-    context.fillStyle = BUILDING_FILL;
-    context.fill('nonzero');
-    context.lineWidth = 0.6;
-    context.strokeStyle = BUILDING_EDGE;
-    context.stroke();
-
-    // The world's border (the coast, mostly): where the map ends.
-    if (borderRings.length > 0) {
-      context.strokeStyle = 'rgba(127, 160, 190, 0.85)';
-      context.lineWidth = 1.5;
-      context.beginPath();
-      const reach = RANGE * 1.5;
-      for (const ring of borderRings) {
-        const count = ring.length / 2;
-        for (let i = 0, j = count - 1; i < count; j = i, i += 1) {
-          // Only the edges near the player; the whole outline has thousands.
-          if (Math.abs(ring[i * 2] - player.x) > reach && Math.abs(ring[j * 2] - player.x) > reach) continue;
-          if (Math.abs(ring[i * 2 + 1] - player.z) > reach && Math.abs(ring[j * 2 + 1] - player.z) > reach) continue;
-          context.moveTo(toScreenX(ring[j * 2]), toScreenY(ring[j * 2 + 1]));
-          context.lineTo(toScreenX(ring[i * 2]), toScreenY(ring[i * 2 + 1]));
-        }
-      }
-      context.stroke();
-    }
-
-    // The horde: one dot each, so the player can read where the pressure is.
-    context.fillStyle = '#c6483a';
-    for (const zombie of zombies) {
-      const x = toScreenX(zombie.x);
-      const y = toScreenY(zombie.z);
-      if (x < 0 || y < 0 || x > size || y > size) continue;
-      context.fillRect(x - 1.5, y - 1.5, 3, 3);
-    }
-
-    // Shelter: a green square, pinned to the edge when it is off the map so it
-    // still points the way home.
-    if (shelter) {
-      const margin = 6;
-      const x = Math.min(size - margin, Math.max(margin, toScreenX(shelter.x)));
-      const y = Math.min(size - margin, Math.max(margin, toScreenY(shelter.z)));
-      context.fillStyle = '#7fa05a';
-      context.fillRect(x - 4, y - 4, 8, 8);
-      context.strokeStyle = '#14171a';
-      context.strokeRect(x - 4, y - 4, 8, 8);
-    }
-
-    // Player: a triangle pointing where the character faces.
-    context.save();
-    context.translate(size / 2, size / 2);
-    // Canvas +Y is world +Z (south); the marker points along the facing angle.
-    context.rotate(Math.PI - facing);
-    context.fillStyle = '#d2762f';
-    context.beginPath();
-    context.moveTo(0, -6);
-    context.lineTo(4.5, 5);
-    context.lineTo(-4.5, 5);
+    context.moveTo(toScreenX(view[0].x), toScreenY(view[0].z));
+    for (const corner of view.slice(1)) context.lineTo(toScreenX(corner.x), toScreenY(corner.z));
     context.closePath();
+    context.fillStyle = 'rgba(240, 236, 224, 0.08)';
     context.fill();
-    context.restore();
+    context.strokeStyle = VIEW_COLOR;
+    context.lineWidth = 1.2;
+    context.stroke();
 
     context.fillStyle = 'rgba(221, 216, 200, 0.6)';
     context.font = '10px ui-monospace, monospace';
     context.fillText('N', size / 2 - 3, 12);
   };
 
-  return { update };
+  // Click or drag on the map: the camera goes there.
+  let dragging = false;
+  const jump = (event: PointerEvent): void => {
+    const rect = canvas.getBoundingClientRect();
+    const [x, z] = toWorld(((event.clientX - rect.left) / rect.width) * size, ((event.clientY - rect.top) / rect.height) * size);
+    onJump(x, z);
+    sinceRedraw = MINIMAP.REDRAW_INTERVAL;
+  };
+  const onDown = (event: PointerEvent): void => {
+    dragging = true;
+    canvas.setPointerCapture(event.pointerId);
+    jump(event);
+  };
+  const onMove = (event: PointerEvent): void => {
+    if (dragging) jump(event);
+  };
+  const onUp = (event: PointerEvent): void => {
+    dragging = false;
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  };
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+
+  return {
+    update,
+    dispose: () => {
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+    },
+  };
 };

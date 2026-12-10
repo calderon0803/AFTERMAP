@@ -4,8 +4,8 @@
  * The grid has `samples` x `samples` heights from one corner of the chunk to
  * the other, so each cell is `step` meters wide. Every cell is split into two
  * triangles along the same diagonal (from its min corner to its max corner),
- * and everything uses that one triangulation: the ground mesh, the physics
- * trimesh, heightAt() and draping. So the player stands exactly on the ground
+ * and everything uses that one triangulation: the ground mesh, heightAt() and
+ * draping. So whatever is placed with heightAt() sits exactly on the ground
  * that is drawn, and roads and areas lie exactly on it instead of floating or
  * sinking between samples.
  *
@@ -128,33 +128,6 @@ export const pushTerrainGrid = (sink: GeometrySink, grid: TerrainGrid, color: nu
       }
     }
   }
-};
-
-/** Collision trimesh of the ground, vertices relative to the chunk corner. */
-export const terrainTrimesh = (grid: TerrainGrid): { vertices: Float32Array; indices: Uint32Array } => {
-  const n = grid.samples;
-  const vertices = new Float32Array(n * n * 3);
-  for (let j = 0; j < n; j += 1) {
-    for (let i = 0; i < n; i += 1) {
-      const k = (j * n + i) * 3;
-      vertices[k] = i * grid.step;
-      vertices[k + 1] = grid.heights[j * n + i];
-      vertices[k + 2] = j * grid.step;
-    }
-  }
-  const indices = new Uint32Array((n - 1) * (n - 1) * 6);
-  let k = 0;
-  for (let j = 0; j < n - 1; j += 1) {
-    for (let i = 0; i < n - 1; i += 1) {
-      const a = j * n + i;
-      const b = a + 1;
-      const c = a + n;
-      const d = c + 1;
-      indices.set([a, d, b, a, c, d], k);
-      k += 6;
-    }
-  }
-  return { vertices, indices };
 };
 
 /**

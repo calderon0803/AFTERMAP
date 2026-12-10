@@ -2,22 +2,21 @@
  * Progressive world streaming.
  *
  * The world is a grid of chunks packed by region on disk (src/shared/region-pack.js).
- * This manager decides what should exist right now around the player and moves
- * each chunk through its lifecycle:
+ * This manager decides what should exist right now around the point the camera
+ * looks at, and moves each chunk through its lifecycle:
  *
  *   queued -> fetching (worker: range request, inflate, build) -> uploading -> ready
  *
  * A region's table of contents is fetched the first time a chunk of it is
  * wanted; until then its chunks are "unknown", neither present nor absent.
  *
- * Downloads go nearest first, ahead of the walking direction before behind,
- * and neighbours in the same row share one request. Chunks the player has left
- * behind are dropped from the queue, and their requests cancelled.
+ * Downloads go nearest first, ahead of the direction the camera pans in before
+ * behind, and neighbours in the same row share one request. Chunks the camera
+ * has left behind are dropped from the queue, and their requests cancelled.
  *
- * Three independent radii keep cost flat no matter how big the world grows:
+ * Two radii keep cost flat no matter how big the world grows:
  *   LOAD_RADIUS    what is drawn
- *   PHYSICS_RADIUS what has colliders (much smaller: physics is the expensive one)
- *   UNLOAD_RADIUS  hysteresis, so walking along a border does not thrash
+ *   UNLOAD_RADIUS  hysteresis, so panning along a border does not thrash
  */
 
 import * as THREE from 'three';
@@ -28,11 +27,10 @@ import { createPolygonIndex } from '../shared/polygon-index.ts';
 import { parseRegionHeader, REGION_HEADER_BYTES, regionOf } from '../shared/region-pack.ts';
 import { createFootprintGrid } from './footprint-grid.ts';
 import { createWorldMaterials } from './materials.ts';
+import type { TerritoryMask } from './materials.ts';
 import { OUTSIDE_COLOR } from './palette.ts';
-import type { PhysicsWorld } from '../physics/physics-world.ts';
-import type { MapLayer, MinimapChunk } from '../shared/map-layer.ts';
 import type { RegionTable } from '../shared/region-pack.ts';
-import type { BuildingMeta, BuiltChunk, ChunkCollision, MeshArrays, WorldManifest } from '../shared/types.ts';
+import type { BuildingMeta, BuiltChunk, MeshArrays, WorldManifest } from '../shared/types.ts';
 import type { WorkerReply, WorkerRequest } from './chunk-messages.ts';
 import type { FootprintGrid } from './footprint-grid.ts';
 import { createTerrainGrid, heightAt as terrainHeightAt } from './terrain.ts';
@@ -43,8 +41,8 @@ type ChunkLocation = { regionKey: string; gzip: boolean; offset: number; length:
 
 type ChunkState = 'queued' | 'fetching' | 'uploading' | 'ready' | 'failed' | 'disposed';
 
-/** A building tile on the GPU: full and simplified meshes sharing one material. */
-type TileMeshes = { full: THREE.Mesh; lod: THREE.Mesh; material: THREE.Material };
+/** A building tile on the GPU: its full and simplified meshes. */
+type TileMeshes = { full: THREE.Mesh; lod: THREE.Mesh };
 
 type ChunkRecord = {
   key: string;
@@ -55,15 +53,10 @@ type ChunkRecord = {
   geometries?: THREE.BufferGeometry[];
   tiles?: TileMeshes[];
   meta?: BuildingMeta[];
-  collision?: ChunkCollision;
-  minimap?: Float32Array;
-  map?: MapLayer;
   footprints?: FootprintGrid | null;
   /** Relief of the chunk, for heightAt(); null in flat worlds. */
   terrain?: TerrainGrid | null;
-  terrainCollision?: { vertices: Float32Array; indices: Uint32Array };
   triangles?: number;
-  hasPhysics?: boolean;
 };
 
 type WorkerSlot = { worker: Worker; jobs: number };
@@ -71,11 +64,7 @@ type WorkerSlot = { worker: Worker; jobs: number };
 /** A ready chunk with buildings: what footprint queries look at. */
 type FootprintChunk = ChunkRecord & { footprints: FootprintGrid; meta: BuildingMeta[] };
 
-/** Opacity a building drops to while it blocks the view of the player. */
-const OCCLUSION_OPACITY = 0.22;
-const OCCLUSION_LAMBDA = 11;
-
-export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.Scene; physics: PhysicsWorld; manifest: WorldManifest }) => {
+export const createChunkManager = ({ scene, manifest }: { scene: THREE.Scene; manifest: WorldManifest }) => {
   const { chunkSize } = manifest;
   if (manifest.layout?.type !== 'regions') {
     throw new Error('Este mundo está en un formato antiguo: regenéralo con npm run world:cantabria (o world:demo)');
@@ -91,12 +80,12 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
   let regionsVersion = 0;
   let wantedVersion = -1;
 
-  /** The border the player and the horde cannot cross; worlds without one are open. */
+  /** The world's border; worlds without one are open. */
   const border = manifest.boundary
     ? createPolygonIndex([...manifest.boundary.outers, ...manifest.boundary.inners])
     : null;
 
-  // Beyond the border there is nothing to stream: a plane follows the player so
+  // Beyond the border there is nothing to stream: a plane follows the camera so
   // the edge of the world reads as sea instead of the sky showing through.
   const outside = new THREE.Mesh(
     new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2),
@@ -132,10 +121,10 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     workers.push({ worker, jobs: 0 });
   }
 
-  /** Smoothed walking velocity, to load ahead of the player. */
+  /** Smoothed panning velocity, to load ahead of the camera. */
   const motion = { x: 0, z: 0, lastX: NaN, lastZ: NaN, lastTime: 0 };
 
-  const stats = { ready: 0, loading: 0, withPhysics: 0, triangles: 0, buildings: 0 };
+  const stats = { ready: 0, loading: 0, triangles: 0, buildings: 0 };
   /** Whether the simplified building meshes are the ones drawn (camera zoomed out). */
   let simplified = false;
 
@@ -173,12 +162,8 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
       geometries.push(mesh.geometry);
     }
     record.tiles = built.buildingTiles.map((tile) => {
-      // Each tile gets its own material clone so the ones standing between the
-      // camera and the player can fade on their own. Clones share the compiled
-      // program, so this costs memory, not shader compiles.
-      const material = materials.buildings.clone();
       const makeMesh = (arrays: MeshArrays): THREE.Mesh => {
-        const mesh = new THREE.Mesh(toGeometry(arrays), material);
+        const mesh = new THREE.Mesh(toGeometry(arrays), materials.buildings);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.matrixAutoUpdate = false;
@@ -187,7 +172,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
         return mesh;
       };
       const full = makeMesh(tile.full);
-      // Picking and occlusion always ray-test the full mesh, even while the
+      // Picking always ray-tests the full mesh, even while the
       // LOD one is drawn: raycasts ignore visibility, and the full mesh is the
       // exact shape with the face -> building map.
       full.userData.chunkKey = built.key;
@@ -195,7 +180,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
       const lod = makeMesh(tile.lod);
       full.visible = !simplified;
       lod.visible = simplified;
-      return { full, lod, material };
+      return { full, lod };
     });
 
     scene.add(group);
@@ -204,14 +189,10 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     record.geometries = geometries;
     record.meta = built.meta;
     record.terrain = built.terrain ? createTerrainGrid(built.terrain, ...parseChunkKey(built.key), chunkSize) : null;
-    record.terrainCollision = built.terrainCollision;
-    record.collision = built.collision;
-    record.minimap = built.minimap;
-    record.map = built.map;
     {
       const [cx, cz] = parseChunkKey(built.key);
-      record.footprints = built.minimap?.length
-        ? createFootprintGrid(built.minimap, cx * chunkSize, cz * chunkSize, chunkSize)
+      record.footprints = built.footprints.length
+        ? createFootprintGrid(built.footprints, cx * chunkSize, cz * chunkSize, chunkSize)
         : null;
     }
     // What the chunk draws at full detail (LOD meshes excluded).
@@ -279,7 +260,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     if ('error' in message) {
       if (!message.cancelled) console.error(`[aftermap] chunk ${message.key}: ${message.error}`);
       // Not retried this session: a broken chunk would otherwise be requested
-      // again every time the player crosses into a new cell.
+      // again every time the camera crosses into a new cell.
       record.state = message.cancelled ? 'queued' : 'failed';
       return;
     }
@@ -359,9 +340,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     if (record.group) {
       scene.remove(record.group);
       for (const geometry of record.geometries ?? []) geometry.dispose();
-      for (const tile of record.tiles ?? []) tile.material.dispose();
     }
-    if (record.hasPhysics) physics.removeChunk(key);
 
     // A request whose chunks are all gone is cancelled while still downloading.
     if (record.state === 'fetching' && record.jobId !== undefined) {
@@ -376,37 +355,12 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     footprintVersion += 1;
   };
 
-  /**
-   * @param budget trimeshes still allowed this frame
-   */
-  const syncPhysics = (key: string, wanted: boolean, budget: { adds: number }) => {
-    const record = chunks.get(key);
-    if (!record || record.state !== 'ready') return;
-
-    // With relief every chunk has ground to stand on, walls or not.
-    if (wanted && !record.hasPhysics && record.collision && (record.collision.indices.length || record.terrainCollision)) {
-      if (budget.adds <= 0) return;
-      budget.adds -= 1;
-      physics.addChunk(
-        key,
-        record.collision.vertices,
-        record.collision.indices,
-        record.collision.corner,
-        record.terrainCollision,
-      );
-      record.hasPhysics = true;
-    } else if (!wanted && record.hasPhysics) {
-      physics.removeChunk(key);
-      record.hasPhysics = false;
-    }
-  };
-
   // ------------------------------------------------------------------ public
 
   let lastCell: [number, number] | null = null;
 
   /**
-   * Rebuilds the download queue around the player: what is wanted, in which
+   * Rebuilds the download queue around the camera: what is wanted, in which
    * order, and what to forget.
    */
   const refreshWanted = (cx: number, cz: number, x: number, z: number) => {
@@ -425,7 +379,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
         const record = chunks.get(key);
         if (record && record.state !== 'queued') continue;
 
-        // Nearest first; at the same distance, the ones ahead of the player.
+        // Nearest first; at the same distance, the ones ahead of the camera.
         const toX = (cx + dx + 0.5) * chunkSize - x;
         const toZ = (cz + dz + 0.5) * chunkSize - z;
         const distance = Math.hypot(toX, toZ);
@@ -434,7 +388,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
       }
     }
 
-    // Queued chunks the player has walked away from are simply forgotten.
+    // Queued chunks the camera has moved away from are simply forgotten.
     for (const [key, record] of chunks) {
       if (record.state === 'queued' && !wantedKeys.has(key)) chunks.delete(key);
     }
@@ -452,8 +406,8 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
   };
 
   /**
-   * @param x player world x
-   * @param z player world z
+   * @param x world x the camera looks at
+   * @param z world z the camera looks at
    * @param [options] boot: no frame budgets, upload as fast as chunks arrive
    */
   const update = (x: number, z: number, { boot = false }: { boot?: boolean } = {}) => {
@@ -491,24 +445,16 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
       uploads += 1;
     }
 
-    // The ground under the player gets its colliders before anything else.
-    const budget = { adds: boot ? Infinity : STREAMING.MAX_PHYSICS_ADDS_PER_FRAME };
-    syncPhysics(chunkKey(cx, cz), true, budget);
-
     stats.ready = 0;
     stats.loading = 0;
-    stats.withPhysics = 0;
     stats.triangles = 0;
     stats.buildings = 0;
 
     for (const record of chunks.values()) {
       if (record.state === 'ready') {
-        const [kx, kz] = parseChunkKey(record.key);
-        syncPhysics(record.key, chunkDistance(kx, kz, cx, cz) <= STREAMING.PHYSICS_RADIUS, budget);
         stats.ready += 1;
         stats.triangles += record.triangles ?? 0;
         stats.buildings += record.meta?.length ?? 0;
-        if (record.hasPhysics) stats.withPhysics += 1;
       } else if (record.state !== 'failed') {
         stats.loading += 1;
       }
@@ -519,10 +465,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     if (border) outside.position.set(Math.round(x / 64) * 64, -0.05, Math.round(z / 64) * 64);
   };
 
-  /**
-   * True once the chunk under a point is ready: used to hold the player at spawn
-   * until there is ground and walls to collide with.
-   */
+  /** True once the chunk under a point is ready (or there is none to wait for). */
   const isReadyAt = (x: number, z: number): boolean => {
     const cx = chunkIndexOf(x, chunkSize);
     const cz = chunkIndexOf(z, chunkSize);
@@ -532,8 +475,8 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
   };
 
   /**
-   * Ground height at a point, on the triangles that are drawn and collided
-   * with. 0 in flat worlds; null while the chunk there is not loaded yet.
+   * Ground height at a point, on the triangles that are drawn.
+   * 0 in flat worlds; null while the chunk there is not loaded yet.
    */
   const heightAt = (x: number, z: number): number | null => {
     const record = chunks.get(chunkKey(chunkIndexOf(x, chunkSize), chunkIndexOf(z, chunkSize)));
@@ -618,7 +561,7 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
   };
 
   /**
-   * Closest building to a point, for the looting prompt.
+   * Closest building to a point.
    * @param maxDistance meters from the facade
    */
   const buildingNear = (x: number, z: number, maxDistance: number): { meta: BuildingMeta; distance: number } | null => {
@@ -634,8 +577,8 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
   };
 
   /**
-   * Whether a point falls inside a building footprint. Used to keep spawns out
-   * of walls; the box is an over-approximation, which is what we want here.
+   * Whether a point falls inside a building footprint (its box: an
+   * over-approximation, which is what placing something next to it wants).
    */
   const isInsideBuilding = (x: number, z: number, margin: number = 0): boolean => {
     let inside = false;
@@ -644,38 +587,6 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
       return inside;
     });
     return inside;
-  };
-
-  /**
-   * Fades the buildings that stand between the camera and the player.
-   *
-   * An isometric camera spends half its time behind a roof. The player gets a
-   * silhouette drawn through walls, but zombies and the street do not, so the
-   * blocking tile of buildings is faded out instead of leaving the player blind.
-   *
-   * @param dt frame seconds
-   * @param occluders meshes the camera ray hit
-   */
-  const updateOcclusion = (dt: number, occluders: Set<THREE.Object3D>) => {
-    const lerp = 1 - Math.exp(-OCCLUSION_LAMBDA * dt);
-
-    for (const record of chunks.values()) {
-      for (const tile of record.tiles ?? []) {
-        const { material } = tile;
-        const target = occluders.has(tile.full) ? OCCLUSION_OPACITY : 1;
-        if (material.opacity === target) continue;
-        const opacity = material.opacity + (target - material.opacity) * lerp;
-        material.opacity = Math.abs(opacity - target) < 0.004 ? target : opacity;
-
-        const transparent = material.opacity < 0.99;
-        if (material.transparent !== transparent) {
-          material.transparent = transparent;
-          // A faded wall must stop hiding what is behind it, or there is no point.
-          material.depthWrite = !transparent;
-          material.needsUpdate = true;
-        }
-      }
-    }
   };
 
   /**
@@ -705,16 +616,6 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     materials.dispose();
   };
 
-  /**
-   * Loaded chunks with their streets, areas and building outlines, for the minimap.
-   */
-  const readyChunks = (): MinimapChunk[] =>
-    [...chunks.values()]
-      .filter((record) => record.state === 'ready')
-      .map((record) => {
-        const [cx, cz] = parseChunkKey(record.key);
-        return { key: record.key, cx, cz, map: record.map };
-      });
 
   return {
     update,
@@ -725,11 +626,11 @@ export const createChunkManager = ({ scene, physics, manifest }: { scene: THREE.
     areaProgress,
     pickables,
     featureAt,
-    readyChunks,
     buildingNear,
     isInsideBuilding,
-    updateOcclusion,
     setDetail,
+    /** Dims everything outside the governed municipality (src/world/materials.ts). */
+    setTerritory: (mask: TerritoryMask | null) => materials.setTerritory(mask),
     dispose,
   };
 };

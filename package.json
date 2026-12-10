@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "AFTERMAP - videojuego 3D en navegador sobre cartografia real",
+  "description": "AFTERMAP - tycoon municipal 3D en el navegador sobre cartografia real",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p . && vite build",
@@ -16,16 +16,13 @@
     "icons": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-icons.ts"
   },
   "dependencies": {
-    "@dimforge/rapier3d": "0.21.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@dimforge/rapier3d-compat": "0.21.0",
     "@iconify-json/game-icons": "1.2.4",
     "@types/node": "^22.20.7",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
-    "vite": "^7.1.0",
-    "vite-plugin-wasm": "^3.6.0"
+    "vite": "^7.1.0"
   }
 }

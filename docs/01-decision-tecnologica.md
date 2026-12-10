@@ -1,5 +1,11 @@
 # AFTERMAP — Decisión tecnológica
 
+> **Nota (diciembre de 2026):** AFTERMAP pasó de juego de supervivencia a tycoon de
+> gestión municipal ([04-diseno-tycoon.md](04-diseno-tycoon.md)). Se retiraron la física
+> (Rapier), el controlador de personaje y la costura de red (`src/net/`). Lo que este
+> documento dice de ellos es historia: se conserva por el razonamiento, no describe el
+> código actual.
+
 > Documento de decisión. Resume las alternativas evaluadas, la combinación elegida,
 > el porqué y las limitaciones que asumimos conscientemente.
 

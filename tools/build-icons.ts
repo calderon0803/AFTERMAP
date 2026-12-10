@@ -15,39 +15,33 @@ import { createRequire } from 'node:module';
 
 /** HUD name -> game-icons.net name. */
 const PICKS: Record<string, string> = {
-  // Vitals and the items that fix them
-  health: 'health-normal',
-  food: 'opened-food-can',
-  water: 'water-bottle',
-  bandage: 'bandage-roll',
-  // Other items
-  scrap: 'gears',
-  fuel: 'jerrycan',
-  ammo: 'bullets',
-  // Weapons
-  crowbar: 'crowbar',
-  pistol: 'pistol-gun',
-  shotgun: 'sawed-off-shotgun',
-  rifle: 'winchester-rifle',
-  // Places, actions, score
-  shelter: 'house',
-  search: 'magnifying-glass',
-  kills: 'death-skull',
-  looted: 'cardboard-box',
-  backpack: 'knapsack',
-  pouch: 'belt',
-  stash: 'chest',
-  reload: 'reload-gun-barrel',
-  // Armour
-  helmet: 'full-motorcycle-helmet',
-  jacket: 'leather-vest',
-  vest: 'kevlar-vest',
-  armor: 'checked-shield',
+  // Top bar
+  townhall: 'greek-temple',
+  mayor: 'meeple-king',
+  calendar: 'calendar',
+  money: 'two-coins',
+  population: 'meeple-group',
+  approval: 'vote',
+  // Time controls
+  pause: 'pause-button',
+  play: 'play-button',
+  fast: 'fast-forward-button',
+  // Buildings and the services they house
+  building: 'house',
+  residential: 'family-house',
+  commercial: 'shop',
+  industrial: 'factory',
+  civic: 'bank',
+  school: 'school-bag',
+  college: 'graduate-cap',
+  health: 'hospital-cross',
+  worship: 'church',
+  sports: 'podium',
+  library: 'scroll-unfurled',
   // Controls sheet
-  move: 'walking-boot',
-  fight: 'crosshair',
-  survive: 'first-aid-kit',
+  move: 'compass',
   camera: 'video-camera',
+  click: 'click',
 };
 
 const OUTPUT = 'src/ui/game-icons.ts';

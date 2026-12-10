@@ -1,6 +1,6 @@
 /**
- * Entry point. Loads the world's manifest, lets the player pick where to
- * begin on the start map, then boots the game there. Shows a readable error
+ * Entry point. Loads the world's manifest, lets the player pick the
+ * municipality to govern on the start map, then boots the game there. Shows a readable error
  * instead of a blank canvas when something is missing (most often: the world
  * has not been built).
  */
@@ -26,10 +26,9 @@ const boot = async () => {
   try {
     hud.setBoot('Cargando el mapa…', 0.05);
     const manifest = await loadManifest();
-    // Worlds without municipalities (the synthetic test city) skip the map.
-    const choice = manifest.municipalities?.length ? await chooseStart(manifest) : { start: null, name: null };
+    const choice = await chooseStart(manifest);
     hud.setBoot('Preparando la partida…', 0.1);
-    const game = await createGame({ canvas, hud, manifest, newGame: choice.start, startName: choice.name });
+    const game = await createGame({ canvas, hud, manifest, choice });
     game.start();
 
     // Handy while developing; also the hook a future pause menu would use.

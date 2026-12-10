@@ -1,8 +1,8 @@
-/* AFTERMAP user interface (layer 5): plain DOM over the canvas, no framework.
+/* AFTERMAP user interface: plain DOM over the canvas, no framework.
  *
- *   score ............ log ............ map
- *   (debug, building)                   (debug)
- *   vitals ....... prompt/hotbar ...... backpack
+ *   top bar (municipality, date and speed, population) ......... map
+ *   (building) ................... log ......................... (debug)
+ *   ................................ hint
  */
 
 :root {
@@ -93,16 +93,8 @@ body {
   vertical-align: -3px;
 }
 
-.icon--health {
-  color: var(--ui-danger);
-}
-
-.icon--food {
-  color: #d9a35a;
-}
-
-.icon--water {
-  color: #6fa8c9;
+.icon--accent {
+  color: var(--ui-accent);
 }
 
 .panel h2 .icon,
@@ -128,33 +120,93 @@ kbd {
   text-align: center;
 }
 
-/* --------------------------------------------------------------- score */
+/* ------------------------------------------------------------- top bar */
 
-.panel--score {
-  grid-column: 1;
+.topbar {
+  grid-column: 1 / 3;
   grid-row: 1;
   align-self: start;
   justify-self: start;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 16px;
-  padding: 6px 12px;
-}
-
-.score {
-  display: flex;
-  gap: 6px;
   align-items: center;
-  font-size: 14px;
+  gap: 6px 18px;
+  padding: 8px 14px;
 }
 
-.score .icon {
-  width: 18px;
-  height: 18px;
+.topbar__item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.topbar__item .icon {
+  color: var(--ui-accent);
+}
+
+.topbar__place b {
+  font-size: 15px;
+}
+
+.topbar__place small {
+  display: block;
+  color: var(--ui-muted);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.topbar__divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--ui-border);
+}
+
+.time {
+  display: flex;
+  gap: 3px;
+}
+
+.time__button {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: 5px;
+  background: rgba(214, 206, 185, 0.06);
+  color: var(--ui-muted);
+  font: 600 11px/1 var(--ui-mono);
+  cursor: pointer;
+}
+
+.time__button .icon {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+
+.time__button:hover {
+  color: var(--ui-text);
+}
+
+.time__button.is-active {
+  border-color: var(--ui-accent);
+  background: rgba(210, 118, 47, 0.25);
+  color: var(--ui-text);
+}
+
+.time__date {
+  min-width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+
+.time__date.is-paused {
   color: var(--ui-muted);
 }
 
-/* ------------------------------------------------------------ map */
+/* ------------------------------------------------------------ minimap */
 
 .top-right {
   grid-column: 3;
@@ -185,26 +237,43 @@ kbd {
   font-size: 11px;
 }
 
+.minimap__legend {
+  margin: 6px 2px 0;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 200px;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.panel--minimap canvas {
+  cursor: crosshair;
+}
+
 .dot {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 2px;
-  margin-left: 4px;
+  margin-right: 3px;
 }
 
-.dot--you {
-  background: var(--ui-accent);
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-  border-radius: 0;
+.dot--residential {
+  background: #b9ad92;
 }
 
-.dot--zombie {
-  background: var(--ui-danger);
+.dot--commercial {
+  background: #7fa3c4;
 }
 
-.dot--home {
-  background: var(--ui-home);
+.dot--industrial {
+  background: #8d7f6c;
+}
+
+.dot--civic {
+  background: #e0b45c;
 }
 
 /* The data licence asks for it to be visible; it does not need to be loud. */
@@ -280,763 +349,61 @@ kbd {
   color: var(--ui-text);
 }
 
-/* -------------------------------------------------------------- vitals */
-
-.panel--vitals {
-  grid-column: 1;
-  grid-row: 3;
-  align-self: end;
-  justify-self: start;
-  width: 260px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.panel--feature {
+  width: 270px;
 }
 
-.vital__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.vital__head b {
-  margin-left: auto;
-}
-
-.vital--health .vital__head b {
-  font-size: 15px;
-}
-
-.bar {
-  height: 6px;
-  margin: 3px 0 4px;
-  background: rgba(214, 206, 185, 0.12);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.bar--health {
-  height: 10px;
-  border-radius: 4px;
-}
-
-.bar i {
-  display: block;
-  height: 100%;
-  width: 100%;
-  background: var(--ui-good);
-  transition: width 0.18s linear, background-color 0.3s ease;
-}
-
-.bar--loot i {
-  background: var(--ui-accent);
-  transition: width 0.1s linear;
-}
-
-.vital__action {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.panel--feature h2 {
+  padding-right: 18px;
   font-size: 12px;
-  color: var(--ui-muted);
-}
-
-.vital__action b {
-  margin-left: auto;
+  letter-spacing: 0.06em;
+  text-transform: none;
   color: var(--ui-text);
 }
 
-.vital__action.is-empty {
-  opacity: 0.45;
-}
-
-/* Low, and the item that fixes it is in the backpack: point at the key. */
-.vital__action.is-urgent {
-  color: var(--ui-text);
-}
-
-.vital__action.is-urgent kbd {
-  border-color: var(--ui-accent);
-  color: var(--ui-accent);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  50% {
-    background: rgba(210, 118, 47, 0.25);
-  }
-}
-
-/* ------------------------------------------------------ bottom centre */
-
-.bottom-centre {
-  grid-column: 2;
-  grid-row: 3;
-  justify-self: center;
-  align-self: end;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  max-width: 620px;
-  min-width: 0;
-}
-
-.prompt {
-  pointer-events: none;
+.feature__use {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-accent);
-  color: var(--ui-text);
-}
-
-.prompt kbd {
-  border-color: var(--ui-accent);
+  margin: 0 0 8px;
   color: var(--ui-accent);
 }
 
-.prompt--blocked {
-  border-color: var(--ui-border);
-  color: var(--ui-muted);
-}
-
-.loot {
-  width: 340px;
-  max-width: 100%;
-  padding: 8px 12px;
-  border-radius: 6px;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-border);
-}
-
-.loot__label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.loot__label b {
-  margin-left: auto;
-}
-
-.loot__label b {
-  color: var(--ui-accent);
-  font-variant-numeric: tabular-nums;
-}
-
-.hotbar {
-  display: flex;
-  gap: 6px;
-  pointer-events: auto;
-}
-
-.slot {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 52px;
-  border-radius: 8px;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-border);
-  backdrop-filter: blur(6px);
-}
-
-.slot kbd {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  min-width: 1.4em;
-  padding: 0 3px;
-  font-size: 10px;
-  line-height: 1.4;
-}
-
-.slot__icon {
-  width: 30px;
-  height: 30px;
-  color: var(--ui-muted);
-}
-
-.slot__ammo {
-  position: absolute;
-  right: 5px;
-  bottom: 2px;
-  font-size: 11px;
-  color: var(--ui-text);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
-}
-
-.slot__ammo small {
-  font-size: 9px;
-  color: var(--ui-muted);
-}
-
-/* Reload in progress: a bar filling along the bottom of the slot. */
-.slot__reload {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 3px;
-  background: var(--ui-accent);
-  border-radius: 0 0 0 8px;
-}
-
-.slot__ammo--empty {
-  color: var(--ui-danger);
-}
-
-/* Not found yet: a dim silhouette in a dashed slot. */
-.slot--missing {
-  border-style: dashed;
-  background: rgba(16, 18, 17, 0.45);
-}
-
-.slot--missing .slot__icon {
-  color: rgba(214, 206, 185, 0.18);
-}
-
-.slot--missing kbd {
-  opacity: 0.45;
-}
-
-.slot--active {
-  border-color: var(--ui-accent);
-  box-shadow: 0 0 0 1px var(--ui-accent) inset;
-}
-
-.slot--active .slot__icon {
-  color: var(--ui-text);
-}
-
-.slot--active kbd {
-  border-color: var(--ui-accent);
-  color: var(--ui-accent);
-}
-
-.hint {
-  margin: 0;
-  font-size: 11px;
-  color: rgba(214, 206, 185, 0.6);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
-}
-
-/* ------------------------------------------------------------ backpack */
-
-.bottom-right {
-  grid-column: 3;
-  grid-row: 3;
-  align-self: end;
-  justify-self: end;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.shelter-chip {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-border);
-  font-size: 12px;
-  pointer-events: auto;
-}
-
-.shelter-chip .icon {
-  color: var(--ui-home);
-}
-
-.shelter-chip--bad {
-  border-color: rgba(198, 72, 58, 0.7);
-  color: #e0a097;
-}
-
-.shelter-chip--bad .icon {
-  color: var(--ui-danger);
-}
-
-/* ------------------------------------------------------- shelter window */
-
-.shelter-window {
-  width: min(460px, 100%);
-}
-
-.shelter-window__body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.shelter-window__level {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-}
-
-.pips {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.pip {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  border: 1px solid var(--ui-border);
-  background: rgba(214, 206, 185, 0.06);
-}
-
-.pip--on {
-  background: var(--ui-home);
-  border-color: var(--ui-home);
-}
-
-.shelter-window__section {
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  background: rgba(214, 206, 185, 0.04);
-}
-
-.shelter-window__section h3 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 6px;
-  font-size: 12px;
-  color: var(--ui-accent);
-}
-
-.shelter-window__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.shelter-window__row .bar {
-  flex: 1;
-  margin: 0;
-}
-
-.bar--meter {
-  height: 8px;
-}
-
-.bar--good i {
-  background: var(--ui-good);
-}
-
-.bar--warn i {
-  background: var(--ui-accent);
-}
-
-.bar--bad i {
-  background: var(--ui-danger);
-}
-
-.shelter-window__line {
-  margin: 6px 0;
-  font-size: 12px;
-  color: var(--ui-muted);
-}
-
-.shelter-window__line--bad {
-  color: #e0a097;
-}
-
-.shelter-window__line--top {
-  color: var(--ui-home);
-}
-
-.shelter-window__perks {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  color: var(--ui-text);
-}
-
-.shelter-window__perks--next {
-  color: var(--ui-muted);
-}
-
-.shelter-window .button {
-  margin: 4px 0 0;
-  padding: 5px 14px;
-}
-
-.shelter-window .button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* The button that opens the backpack, like any game's bag icon. */
-.pack-button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  background: var(--ui-bg);
-  backdrop-filter: blur(6px);
-  color: var(--ui-text);
-  font: inherit;
-  cursor: pointer;
-  pointer-events: auto;
-}
-
-.pack-button:hover {
-  border-color: var(--ui-accent);
-}
-
-.pack-button__icon {
-  width: 26px;
-  height: 26px;
-  color: var(--ui-accent);
-}
-
-.pack-button__label {
-  font-weight: 600;
-}
-
-.pack__count {
-  margin-left: 4px;
-  color: var(--ui-muted);
-  letter-spacing: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.pack__count--full {
-  color: var(--ui-danger);
-}
-
-/* The window: slots and weapons on the left, the chosen item on the right. */
-.overlay--pack {
-  background: rgba(8, 9, 9, 0.35);
-}
-
-.pack {
-  width: min(600px, 100%);
-  max-height: 100%;
-  overflow: auto;
-  padding: 16px 18px;
-}
-
-.pack__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-
-.pack__header h2 {
-  margin: 0;
-  font-size: 13px;
-}
-
-.pack__close {
-  background: none;
-  border: 0;
-  color: var(--ui-muted);
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.pack__close:hover {
-  color: var(--ui-text);
-}
-
-.pack__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 210px;
-  gap: 16px;
-}
-
-.inventory {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
-.pack__sub {
-  margin: 14px 0 6px;
-  font-size: 12px;
-  color: var(--ui-accent);
-}
-
-.pack__sub small {
-  color: var(--ui-muted);
-  font-weight: 400;
-}
-
-.pack__weapons {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.pack__weapon {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ui-muted);
-}
-
-.pack__weapon-icon {
+.feature__use .icon {
   width: 22px;
   height: 22px;
 }
 
-.pack__weapon--missing {
-  opacity: 0.35;
-}
-
-.pack__weapon--active {
-  color: var(--ui-text);
-}
-
-.pack__weapon--active kbd {
-  border-color: var(--ui-accent);
-  color: var(--ui-accent);
-}
-
-.pack__detail {
-  padding: 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  background: rgba(214, 206, 185, 0.04);
-}
-
-.pack__detail h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 4px;
-  font-size: 15px;
-}
-
-.pack__detail-icon {
-  width: 34px;
-  height: 34px;
-  color: var(--ui-accent);
-}
-
-.pack__amount {
-  margin: 0 0 8px;
-  font-size: 12px;
+.feature__outside {
+  margin: 8px 0 0;
   color: var(--ui-muted);
+  font-size: 12px;
 }
 
-.pack__description,
-.pack__empty {
+.feature__id {
+  margin: 8px 0 0;
+  color: var(--ui-muted);
+  font: 10px/1.4 var(--ui-mono);
+}
+
+/* --------------------------------------------------------------- hint */
+
+.hint {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: center;
+  align-self: end;
   margin: 0;
-  color: var(--ui-text);
-}
-
-.pack__empty {
-  color: var(--ui-muted);
-}
-
-.pack__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.pack__actions .button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.pack__sub .icon {
-  width: 16px;
-  height: 16px;
-  margin-right: 6px;
-  vertical-align: -3px;
-}
-
-.pack__actions .button {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-}
-
-.button--danger {
-  border-color: rgba(198, 72, 58, 0.6);
-  background: rgba(198, 72, 58, 0.12);
-}
-
-.button--danger:hover,
-.button--danger.is-armed {
-  background: rgba(198, 72, 58, 0.35);
-}
-
-.pack__foot {
-  margin: 12px 0 0;
+  color: rgba(214, 206, 185, 0.6);
   font-size: 11px;
-  color: var(--ui-muted);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
 
-/* A backpack slot: the item's icon, and how many of it in the corner. */
-.item {
-  position: relative;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  padding: 0;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  background: rgba(214, 206, 185, 0.06);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  user-select: none;
+#viewport.is-dragging {
+  cursor: grabbing;
 }
 
-.item:hover {
-  border-color: rgba(214, 206, 185, 0.45);
-}
-
-.item--selected {
-  border-color: var(--ui-accent);
-  box-shadow: 0 0 0 1px var(--ui-accent) inset;
-}
-
-/* Long guns take two slots side by side. */
-.item--wide {
-  aspect-ratio: auto;
-}
-
-.item--wide .item__icon {
-  width: 64px;
-}
-
-.inventory--stash {
-  grid-template-columns: repeat(6, 1fr);
-}
-
-.inventory--stash .item__icon {
-  width: 26px;
-  height: 26px;
-}
-
-.inventory--stash .pack__empty {
-  grid-column: 1 / -1;
-  font-size: 12px;
-}
-
-/* Equipment: three places in a row, each with its name under it. */
-.gear {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  max-width: 75%;
-}
-
-.gear__cell {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-}
-
-.gear__cell > span {
-  font-size: 10px;
-  text-align: center;
-  color: var(--ui-muted);
-}
-
-.gear__empty .item__icon {
-  color: rgba(214, 206, 185, 0.16);
-}
-
-/* How worn a piece is, along the bottom of its tile. */
-.gear__wear {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 3px;
-  background: var(--ui-good);
-  border-radius: 0 0 0 8px;
-}
-
-.pack__sub--first {
-  margin-top: 0;
-}
-
-.vital__armor {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: -2px 0 4px;
-  font-size: 12px;
-  color: var(--ui-text);
-}
-
-.vital__armor .icon {
-  width: 15px;
-  height: 15px;
-  color: #8fb0c4;
-}
-
-.vital__armor--none {
-  color: var(--ui-muted);
-}
-
-.vital__armor--none .icon {
-  color: var(--ui-muted);
-}
-
-.pack__away {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 12px 0 0;
-  font-size: 11px;
-  color: var(--ui-muted);
-}
-
-.item--free {
-  border-style: dashed;
-  background: none;
-  cursor: default;
-}
-
-.item__icon {
-  width: 38px;
-  height: 38px;
-  color: var(--ui-text);
-}
-
-.item b {
-  position: absolute;
-  right: 6px;
-  bottom: 3px;
-  font-size: 12px;
-  color: var(--ui-accent);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
-}
-
-.item--full b {
-  color: var(--ui-text);
-}
-
-/* ---------------------------------------------------------------- help */
+/* ------------------------------------------------------------ windows */
 
 .overlay {
   position: fixed;
@@ -1120,45 +487,20 @@ kbd {
   color: var(--ui-muted);
 }
 
-/* Narrow windows: two columns, hotbar above the vitals, and drop what the
-   map and the keys already say. */
+/* Narrow windows: the map shrinks to its essentials. */
 @media (max-width: 760px) {
-  #ui {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .topbar {
+    grid-column: 1 / -1;
   }
 
   .top-right {
-    grid-column: 2;
-  }
-
-  .panel--debug,
-  .panel--feature {
-    grid-column: 1 / -1;
-  }
-
-  .bottom-centre {
-    grid-column: 1 / -1;
     grid-row: 2;
-  }
-
-  .panel--vitals {
-    width: min(260px, 100%);
   }
 
   .minimap__legend,
   .attribution,
-  .hint,
-  .shelter-chip,
-  .pack-button__label {
+  .hint {
     display: none;
-  }
-
-  .bottom-right {
-    grid-column: 2;
-  }
-
-  .pack__body {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -1166,7 +508,7 @@ kbd {
 
 .log {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: 2;
   justify-self: center;
   align-self: start;
   display: flex;
@@ -1198,39 +540,6 @@ kbd {
     opacity: 0;
     transform: translateY(-4px);
   }
-}
-
-/* ---------------------------------------------------------------- dead */
-
-.dead {
-  grid-column: 2;
-  grid-row: 2;
-  align-self: center;
-  justify-self: center;
-  text-align: center;
-  padding: 18px 28px;
-  border-radius: 8px;
-  background: rgba(32, 12, 10, 0.78);
-  border: 1px solid rgba(198, 72, 58, 0.5);
-}
-
-.dead__icon {
-  width: 34px;
-  height: 34px;
-  color: var(--ui-danger);
-  margin-bottom: 4px;
-}
-
-.dead h2 {
-  margin: 0 0 6px;
-  color: var(--ui-danger);
-  font-size: 16px;
-  letter-spacing: 0.2em;
-}
-
-.dead p {
-  margin: 0;
-  color: var(--ui-muted);
 }
 
 /* ---------------------------------------------------------------- boot */
@@ -1404,4 +713,38 @@ kbd {
 .start__pick .button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.start__mayor {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.start__mayor input[type="text"] {
+  min-width: 240px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+}
+
+.start__mayor input[type="text"].is-missing {
+  border-color: var(--ui-danger);
+}
+
+.start__mayor label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ui-muted);
+  cursor: pointer;
+}
+
+.start__mayor input[type="radio"] {
+  accent-color: var(--ui-accent);
 }

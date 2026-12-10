@@ -1,11 +1,10 @@
 /**
  * Spatial index of a chunk's building footprint boxes.
  *
- * Zombies ask "is this point inside a building?" for every step they take, and
- * the looting prompt asks for the nearest facade every frame. Scanning every
- * box of the surrounding chunks made that the most expensive thing in the
- * simulation; a uniform grid narrows each query to the one to four cells it
- * touches.
+ * "Is this point inside a building?" and "which facade is nearest?" are asked
+ * in bursts (placing something on the map asks them for every candidate
+ * spot). Scanning every box of the surrounding chunks is slow; a uniform grid
+ * narrows each query to the one to four cells it touches.
  *
  * Compact layout (CSR): `cellStart[c]..cellStart[c + 1]` indexes into
  * `entries`, which holds building indices. A box is listed in every cell it

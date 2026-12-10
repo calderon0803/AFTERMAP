@@ -111,6 +111,53 @@ const parseMeters = (raw: string | undefined): number | null => {
   return Number.isFinite(value) && value > 0 ? value : null;
 };
 
+/**
+ * Public service a building houses, from its OSM tags: what the town hall
+ * counts as an existing facility. Null for ordinary buildings.
+ */
+const FACILITY_BY_AMENITY: Tags = {
+  townhall: 'townhall',
+  school: 'school',
+  kindergarten: 'kindergarten',
+  college: 'college',
+  university: 'college',
+  hospital: 'hospital',
+  clinic: 'health',
+  doctors: 'health',
+  library: 'library',
+  police: 'police',
+  fire_station: 'fire_station',
+  community_centre: 'civic_centre',
+  social_centre: 'civic_centre',
+  social_facility: 'social',
+  arts_centre: 'culture',
+  theatre: 'culture',
+  marketplace: 'market',
+  place_of_worship: 'worship',
+};
+
+const FACILITY_BY_BUILDING: Tags = {
+  school: 'school',
+  kindergarten: 'kindergarten',
+  college: 'college',
+  university: 'college',
+  hospital: 'hospital',
+  church: 'worship',
+  chapel: 'worship',
+  cathedral: 'worship',
+  sports_hall: 'sports',
+  sports_centre: 'sports',
+  train_station: 'station',
+  fire_station: 'fire_station',
+  government: 'government',
+};
+
+const facilityOf = (tags: Tags): string | null =>
+  FACILITY_BY_AMENITY[tags.amenity] ??
+  (tags.leisure === 'sports_centre' || tags.leisure === 'sports_hall' || tags.leisure === 'swimming_pool' ? 'sports' : null) ??
+  FACILITY_BY_BUILDING[tags.building] ??
+  null;
+
 const buildingKindOf = (tags: Tags): string =>
   BUILDING_KIND_BY_TAG[tags.building] ||
   BUILDING_KIND_BY_TAG[tags['building:use']] ||
@@ -293,6 +340,7 @@ export const osmToFeatures = (osmJson: { elements: Iterable<OsmElement> }, confi
           id: idOf(index),
           kind: buildingKindOf(tags),
           name: tags.name ?? null,
+          facility: facilityOf(tags),
           ...buildingHeightOf(tags, config.buildings),
           rings,
         });

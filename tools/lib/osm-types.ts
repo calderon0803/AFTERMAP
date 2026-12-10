@@ -35,6 +35,8 @@ export type FeatureBuilding = {
   id: string;
   kind: string;
   name: string | null;
+  /** Public service it houses (school, townhall...), for the municipal census. */
+  facility?: string | null;
   height: number;
   minHeight: number;
   levels: number;

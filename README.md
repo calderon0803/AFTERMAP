@@ -1,18 +1,21 @@
 # AFTERMAP
 
-Videojuego 3D de supervivencia en el navegador sobre cartografía real. Ciudad reconstruida
-a partir de datos geográficos, cámara isométrica, infectados y saqueo de edificios.
+Tycoon de gestión municipal en 3D en el navegador sobre cartografía real. Eres el alcalde
+o la alcaldesa de un municipio real de Cantabria, con sus edificios, calles y relieve
+reales, vistos con cámara isométrica.
 
 **Sin instalación de cliente**: se ejecuta en el navegador, que necesita la **aceleración
 por hardware activada** (sin ella va por debajo de 30 fps; el juego lo avisa al arrancar y
 el panel `F3` lo indica en la fila GPU).
 
-El mundo es **Cantabria entera**, limitada a su frontera y con su **relieve** real, de la
-costa a los 2.581 m de los Picos de Europa: 109.177 edificios reales de OpenStreetMap en
-82.763 chunks que se cargan según te mueves.
+El mundo es **Cantabria entera**, con su **relieve** real, de la costa a los 2.581 m de
+los Picos de Europa: 109.177 edificios reales de OpenStreetMap en 82.763 chunks que se
+cargan según mueves la cámara. Cada uno de sus 102 municipios lleva su **término
+municipal** y su **censo** de edificios.
 
 > ¿Retomas el proyecto sin contexto? Empieza por **[HANDOFF.md](HANDOFF.md)**: qué hay,
-> por qué está así, las trampas que ya costaron caras y qué viene después.
+> por qué está así, las trampas que ya costaron caras y qué viene después. El diseño del
+> juego está en **[docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md)**.
 
 ## Arrancar
 
@@ -34,62 +37,44 @@ generada. Si falta, la pantalla de carga lo dice.
 
 | Tecla | Acción |
 |---|---|
-| `W A S D` / flechas | Moverse (relativo a la cámara) |
-| `Shift` | Correr |
-| `Espacio` | Saltar |
-| `F` (mantener) | Registrar el edificio que tienes delante |
-| Clic izquierdo | Atacar con el arma equipada |
-| `1` – `4` | Elegir arma (cuerpo a cuerpo, pistola, escopeta, rifle) |
-| `R` | Recargar desde la mochila |
-| `H` | Usar vendas |
-| `C` / `B` | Comer / beber |
-| `I` / `Tab` | Abrir la mochila (pausa el juego) |
-| `G` | Fortificar como refugio el edificio registrado que tienes delante |
+| `W A S D` / flechas | Desplazar el mapa (relativo a la cámara) |
+| `Shift` | Desplazar más rápido |
+| Arrastrar con el ratón | Desplazar el mapa |
+| Clic en el minimapa | Llevar la cámara a ese punto del término |
+| Clic izquierdo | Ficha del edificio: uso, plantas, superficie y vecinos |
+| `Espacio` | Pausar o reanudar el tiempo |
+| `1` – `3` | Velocidad ×1, ×2, ×4 |
 | `Q` / `E` | Girar la cámara en pasos de 90° |
 | Rueda, `+` / `-` | Zoom |
-| Clic derecho | Inspeccionar un edificio (id, uso, altura, plantas, superficie) |
-| `F1` | Ver los controles (pausa el juego) |
+| `Esc` | Cerrar la ficha o la ayuda |
+| `F1` | Ver los controles (pausa el tiempo) |
 | `F3` | Datos técnicos: fps, chunks, GPU, posición |
 | `F4` | Activar o desactivar sombras |
 
 ## El juego
 
 Al abrir el juego eliges en un **mapa de Cantabria con un punto por municipio** (a escala
-de su población) dónde empezar: apareces en una calle de su capital, con las manos vacías.
-Solo salen los municipios de **5.000 habitantes o más**, de Santander a Marina de Cudeyo.
-Si tienes partida guardada, la misma pantalla te deja continuarla; empezar en otro
-municipio la borra (lo pide confirmar).
+de su población) cuál gobernar, escribes tu nombre y eliges si eres **alcalde o
+alcaldesa**. Solo salen los municipios de **5.000 habitantes o más**, de Santander a
+Marina de Cudeyo. Si tienes partida guardada, la misma pantalla te deja continuarla;
+empezar otra la borra (lo pide confirmar).
 
-- **Registrar edificios** es la única forma de conseguir comida, vendas, munición y armas.
-  Lo que tardas depende del edificio: **cuanto más grande, más tiempo**, desde unos seis
-  segundos en un bajo pequeño hasta más de un minuto en un bloque. Moverse cancela el
-  registro, y un edificio vacío no vuelve a dar nada.
-- **Los infectados** vagan hasta que te ven, y entonces no paran. El ruido los atrae:
-  disparar mucho, y registrar un edificio también. Cada uno lleva encima su barra de vida.
-- **El minimapa** muestra calles, parques, agua y edificios a tu alrededor, con los
-  infectados en rojo y tu refugio en verde.
-- **Las armas**: empiezas **sin ninguna**, y hasta encontrar una pegas con los puños (poco
-  daño: siete golpes por infectado). El
-  tercer edificio que registres trae siempre una palanca; luego hay pistola, escopeta y
-  rifle. Las de fuego gastan munición y hacen mucho ruido; la palanca es silenciosa.
-- **El hambre y la sed** bajan con el tiempo, más rápido si corres. A cero te van
-  quitando vida a mordiscos, como el veneno en Pokémon: come (`C`) y bebe (`B`) lo que
-  encuentres. La salud no se regenera sola: fuera del refugio solo curan las vendas (`H`).
-- **Un refugio**: un edificio que ya hayas registrado se puede fortificar con chatarra
-  (`G`). Es el único sitio donde la salud vuelve sola, los infectados no aparecen cerca y es donde vuelves si
-  caes. Se mejora hasta el nivel 3 (el último con un generador que gasta combustible), y
-  una **empalizada** lo rodea: mientras aguanta, los infectados no entran y la golpean a
-  ella; si se rompe, el refugio deja de protegerte hasta que la repares. `G` en el refugio
-  abre su ventana.
-- **La mochila funciona como en Resident Evil 2/3:** 8 huecos para empezar, ampliables
-  con riñoneras hasta 20. Un montón de un objeto ocupa uno (4 latas, 30 balas...) y las
-  armas también: la escopeta y el rifle, dos. Lo que no te cabe se queda en el edificio,
-  y en tu refugio hay un **baúl** sin límite para guardar lo que no quieras llevar. Se abre
-  con su botón (abajo a la derecha), `I` o `Tab`, y **pausa el juego**: ahí usas, empuñas,
-  recargas, guardas o tiras.
-- **Las armas de fuego tienen cargador:** `R` recarga desde la mochila.
-- Si caes, reapareces en tu refugio (o, si no tienes, en la calle donde empezaste) conservando la mochila.
+Hoy está la **fase 1** del diseño ([docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md)):
+
+- **Tomas posesión en junio de 2027**, tras las municipales, y la cámara empieza sobre el
+  ayuntamiento. El tiempo corre (un mes dura medio minuto a ×1) y se puede pausar.
+- **Tu término municipal** es el real: fuera de él todo se ve apagado y su límite se
+  dibuja con una línea dorada. La cámara no sale de él.
+- **La población es la del INE** (vía OpenStreetMap) y se reparte entre las viviendas
+  reales según su superficie construida: cada edificio tiene sus vecinos.
+- **Cada edificio tiene ficha**: su uso, plantas, superficie y, si es un servicio público
+  que OSM conoce, cuál (ayuntamiento, colegio, centro de salud, biblioteca...).
+- **El minimapa** muestra el término entero con sus edificios por uso y el trozo que ves.
 - **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.
+
+Vienen después la economía (presupuesto, impuestos y servicios), la construcción de
+equipamientos en solares libres y la política (aprobación vecinal y elecciones cada
+cuatro años).
 
 ## Stack
 
@@ -97,11 +82,10 @@ municipio la borra (lo pide confirmar).
 |---|---|
 | Render | [Three.js](https://threejs.org) (MIT) |
 | Geografía | Pipeline propio en Node, sin dependencias, sobre GeoJSON / OSM |
-| Física | [Rapier](https://rapier.rs) WASM (Apache-2.0) |
 | Lenguaje | TypeScript en modo estricto (solo comprobación de tipos; nada se compila a mano) |
 | Build | [Vite](https://vite.dev) (MIT) |
 | Interfaz | DOM + CSS, sin framework |
-| Servidor | Nada todavía; interfaz de transporte preparada (Node + Colyseus) |
+| Servidor | Ninguno: un jugador, partida guardada en el navegador |
 
 El porqué de cada elección, las alternativas descartadas y las limitaciones asumidas están
 en [docs/01-decision-tecnologica.md](docs/01-decision-tecnologica.md).
@@ -121,7 +105,8 @@ npm run world:file -- --input data/raw/ciudad.json    # JSON de Overpass ya desc
 El mundo del juego es Cantabria ([config/cantabria.config.json](config/cantabria.config.json)):
 el extracto `.osm.pbf` de Geofabrik se lee con un lector propio, y la frontera
 administrativa de la región, sacada del propio extracto, recorta el mundo: nada existe
-fuera de ella y el jugador no puede cruzarla. Las otras fuentes usan
+fuera de ella. Del mismo extracto salen los 102 municipios, con su término y un censo de
+sus edificios (`public/world/municipalities/<INE>.json`). Las otras fuentes usan
 [config/world.config.json](config/world.config.json) (Torrelavega, con su río).
 
 > La ciudad sintética existe porque un proxy corporativo, un límite de uso de Overpass o un
@@ -135,18 +120,16 @@ Detalle del pipeline en [docs/03-pipeline-geografico.md](docs/03-pipeline-geogra
 
 ```
 config/            configuración del pipeline (zona, origen, tamaño de chunk, agua)
-tools/             pipeline geográfico (Node, offline)
-public/world/      salida del pipeline: manifest.json + chunks (no versionado)
+tools/             pipeline geográfico (Node, offline): chunks, municipios y su censo
+public/world/      salida del pipeline: manifest.json, regiones y censos (no versionado)
 src/
-  config/          constantes de ejecución (streaming, cámara, jugador, zombis, saqueo)
-  shared/          código que comparten pipeline y cliente (proyección, chunks)
+  config/          constantes de ejecución (streaming, cámara, tiempo, término)
+  shared/          código que comparten pipeline y cliente (proyección, chunks, tipos)
   engine/          renderizador, cámara isométrica, bucle de paso fijo, entrada
-  world/           streaming de chunks, worker de geometría, materiales, paleta
-  physics/         mundo Rapier y controlador de personaje
-  game/            ensamblado, jugador, avatar, zombis, saqueo, inventario, objetos
-  net/             interfaz de transporte (hoy local, mañana Colyseus)
-  ui/              HUD, minimapa, estilos
-docs/              decisión tecnológica, arquitectura, pipeline
+  world/           streaming de chunks, worker de geometría, materiales, máscara del término
+  game/            ensamblado, municipio y censo, calendario, guardado
+  ui/              HUD, minimapa del término, pantalla de inicio, estilos
+docs/              decisión tecnológica, arquitectura, pipeline, diseño del tycoon
 ```
 
 ## Rendimiento
@@ -155,24 +138,18 @@ Decisiones que mantienen el coste plano al crecer el mundo:
 
 - **Mallas fusionadas, no un draw call por edificio**: viales y áreas, una malla por
   chunk; edificios, una por tesela de 64 m, para que la cámara y las sombras descarten lo
-  que no ven. El color va en los vértices. La horda entera es otra llamada más, mediante
-  instanciado, y solo dibuja los infectados vivos; sus barras de vida, otra.
+  que no ven. El color va en los vértices.
 - **LOD por zoom**: con la cámara alejada, los edificios se dibujan con las huellas
   simplificadas (la mitad de triángulos, sin diferencia visible a esa escala).
 - **Geometría en Web Workers**: extruir cientos de huellas nunca bloquea el hilo que dibuja.
-- **Tres radios independientes**: lo que se dibuja (3 chunks), lo que tiene colisión
-  (1 chunk) y lo que se conserva en memoria (5 chunks).
-- **Zombis sin cuerpos de física**: andan sobre suelo plano y resuelven muros contra las
-  cajas de los edificios que el streaming ya tiene en memoria.
-- **Paso fijo a 60 Hz** con interpolación en el render.
-
-Medidas en ejecución (Torrelavega, 4.476 edificios, 330 chunks, ~20 infectados, 49 chunks
-cargados): 77–177 draw calls según el zoom, ~36.000–43.000 triángulos por frame sombras
-incluidas y ~1,5 ms de CPU por frame.
+- **El término municipal es una textura**: atenuar lo de fuera cuesta una lectura de
+  textura por píxel, nada por chunk.
+- **La simulación trabaja con el censo**, no con los chunks cargados: no depende de lo que
+  la cámara tenga a la vista.
 
 ## Licencias y atribución
 
-Código propio. Dependencias: Three.js (MIT), Rapier (Apache-2.0), Vite (MIT).
+Código propio. Dependencias: Three.js (MIT), Vite (MIT).
 Iconos del HUD: [game-icons.net](https://game-icons.net), de Lorc, Delapouite y otros
 autores, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); el juego
 los cita en la hoja de controles (`F1`).
