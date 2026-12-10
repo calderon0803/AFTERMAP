@@ -2,12 +2,25 @@
  * The municipality the player governs: its land and its census, as the
  * pipeline wrote them (public/world/municipalities/<ine>.json).
  *
- * The population is spread over the residential buildings by floor area
- * (footprint × storeys), so every real home has its neighbours and dense
- * blocks weigh more than detached houses.
+ * The population is spread over the homes by floor area (footprint ×
+ * storeys), so every real home has its neighbours and dense blocks weigh more
+ * than detached houses. Homes are the residential buildings and those OSM
+ * gives no use for (`building=yes`), which in Cantabria are mostly houses:
+ * where most buildings are untagged, counting only the tagged ones crammed a
+ * whole village into a handful of them.
+ *
+ * With the Catastro's figures (the real world), the population is spread
+ * over the official homes instead: a block of 40 flats houses 40 times a
+ * detached house, whatever their floor area.
+ *
+ * Where the buildings come from OSM alone, OSM may miss many of them (Cartes:
+ * 40 for 5,866 inhabitants). No home is then packed tighter than
+ * CENSUS.MIN_FLOOR_PER_RESIDENT (or MAX_RESIDENTS_PER_DWELLING): the residents
+ * that do not fit live in buildings the map does not have, and the game says
+ * how many.
  */
 
-import { WORLD_PATH } from '../config/game.config.ts';
+import { CENSUS, WORLD_PATH } from '../config/game.config.ts';
 import { createPolygonIndex } from '../shared/polygon-index.ts';
 import type { MunicipalityData } from '../shared/types.ts';
 
@@ -16,8 +29,9 @@ export const KIND_LABELS: Record<string, string> = {
   residential: 'Vivienda',
   commercial: 'Comercio y oficinas',
   industrial: 'Industria y almacenes',
+  agricultural: 'Agrícola y ganadero',
   civic: 'Equipamiento',
-  other: 'Otros usos',
+  other: 'Uso sin especificar',
 };
 
 /** Public services found in the census, by the name the pipeline gives them. */
@@ -50,9 +64,11 @@ export type CensusEntry = {
   facility: string | null;
   area: number;
   levels: number;
-  /** Footprint × storeys, m². */
+  /** Built floor, m²: official from the Catastro, else footprint × storeys. */
   floorArea: number;
-  /** Inhabitants it houses (0 unless residential). */
+  /** Homes it holds, from the Catastro; null when the world does not know. */
+  dwellings: number | null;
+  /** Inhabitants it houses (0 unless it is a home). */
   residents: number;
 };
 
@@ -75,11 +91,21 @@ export const createMunicipality = (data: MunicipalityData) => {
   const names = new Map(buildings.names);
   const facilities = new Map(buildings.facilities);
   const residential = data.kinds.indexOf('residential');
+  const unknown = data.kinds.indexOf('other');
+  const { dwellings, floor } = buildings;
+  const floorOf = (index: number): number => floor?.[index] ?? buildings.area[index] * buildings.levels[index];
+  // A public service (a school, a town hall) is nobody's home, whatever its use tag says.
+  const isHome = (index: number): boolean =>
+    dwellings
+      ? dwellings[index] > 0
+      : !facilities.has(index) &&
+        (buildings.kind[index] === residential || (buildings.kind[index] === unknown && buildings.area[index] >= CENSUS.MIN_UNTAGGED_HOME));
 
-  let residentialFloor = 0;
-  for (let i = 0; i < buildings.ids.length; i += 1) {
-    if (buildings.kind[i] === residential) residentialFloor += buildings.area[i] * buildings.levels[i];
-  }
+  /** What homes are counted in: dwellings with the Catastro, m² of floor without. */
+  const homeWeight = (index: number): number => (isHome(index) ? (dwellings ? dwellings[index] : floorOf(index)) : 0);
+  const mostPerUnit = dwellings ? CENSUS.MAX_RESIDENTS_PER_DWELLING : 1 / CENSUS.MIN_FLOOR_PER_RESIDENT;
+  let homeTotal = 0;
+  for (let i = 0; i < buildings.ids.length; i += 1) homeTotal += homeWeight(i);
 
   const counts: Record<string, number> = {};
   for (const kind of buildings.kind) counts[data.kinds[kind]] = (counts[data.kinds[kind]] ?? 0) + 1;
@@ -87,10 +113,12 @@ export const createMunicipality = (data: MunicipalityData) => {
   for (const facility of facilities.values()) facilityCounts[facility] = (facilityCounts[facility] ?? 0) + 1;
 
   let population = data.population;
+  /** Residents per home (or per m² of home floor): the population spread out, up to the tightest allowed. */
+  const density = (): number => (homeTotal > 0 ? Math.min(population / homeTotal, mostPerUnit) : 0);
 
   const entryAt = (index: number): CensusEntry => {
     const kind = data.kinds[buildings.kind[index]];
-    const floorArea = buildings.area[index] * buildings.levels[index];
+    const floorArea = floorOf(index);
     return {
       index,
       id: buildings.ids[index],
@@ -100,7 +128,8 @@ export const createMunicipality = (data: MunicipalityData) => {
       area: buildings.area[index],
       levels: buildings.levels[index],
       floorArea,
-      residents: kind === 'residential' && residentialFloor > 0 ? (population * floorArea) / residentialFloor : 0,
+      dwellings: dwellings ? dwellings[index] : null,
+      residents: homeWeight(index) * density(),
     };
   };
 
@@ -129,6 +158,8 @@ export const createMunicipality = (data: MunicipalityData) => {
     },
 
     population: (): number => population,
+    /** Share of the population housed in buildings the map has (0..1). */
+    coverage: (): number => (population > 0 ? Math.min(1, (homeTotal * density()) / population) : 1),
     /** The simulation moves the population; buildings share it out again. */
     setPopulation: (value: number): void => {
       population = Math.max(0, value);

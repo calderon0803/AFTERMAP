@@ -35,12 +35,13 @@ import { createProjector } from '../src/shared/projection.ts';
 import { encodeRegionPack, REGION_PACK_VERSION, REGION_SIZE, regionOf } from '../src/shared/region-pack.ts';
 import { buildBoundary, simplifiedBoundary } from './lib/boundary.ts';
 import { buildCensus, summaryOf } from './lib/census.ts';
-import type { MunicipalityShape } from './lib/census.ts';
+import type { BuildingDetails, MunicipalityShape } from './lib/census.ts';
 import { createPolygonIndex } from '../src/shared/polygon-index.ts';
 import { loadElevation } from './lib/elevation.ts';
 import { chunkFeatures } from './lib/chunker.ts';
 import { isWantedRelation, isWantedWay, osmToFeatures } from './lib/osm-to-features.ts';
 import { readOsmPbf } from './lib/pbf-reader.ts';
+import { loadCatastroBuildings, mergeOsmDetails } from './lib/catastro.ts';
 import { generateSyntheticCity } from './lib/synthetic-city.ts';
 import { fetchOverpass } from './lib/overpass.ts';
 import type { Projector } from '../src/shared/projection.ts';
@@ -321,7 +322,19 @@ const loadFeatures = async (
     const elements = function* () {
       for (const element of osm.elements()) if (!(element.type === 'relation' && isMunicipality(element.tags ?? {}))) yield element;
     };
-    return { features: osmToFeatures({ elements: elements() }, config), boundary, municipalities };
+    const features = osmToFeatures({ elements: elements() }, config);
+    if (config.catastro) {
+      // The Catastro has every building; OSM keeps the names and public services.
+      const log = (message: string) => console.log(`[aftermap] ${message}`);
+      const catastro = await loadCatastroBuildings(config.catastro, PROJECT_ROOT, config.buildings.metersPerLevel, log);
+      const { matched, lost, services } = mergeOsmDetails(catastro, features.buildings);
+      log(
+        `catastro: ${matched} nombres y servicios de OSM pasados a sus edificios; ` +
+          `${services.length} servicios públicos sin edificio del Catastro se quedan con su forma de OSM; ${lost} nombres sin edificio`,
+      );
+      features.buildings = [...catastro, ...services];
+    }
+    return { features, boundary, municipalities };
   }
 
   if (source === 'file') {
@@ -417,9 +430,13 @@ const main = async () => {
   const spawn = nearestStart(starts, config.chunkSize, { x: 0, z: 0 }, boundary) ?? { x: 0, z: 0 };
   const shapes = findMunicipalities(municipalityRelations, projector, boundary);
   if (shapes.length === 0) shapes.push(wholeWorld(config.name, bounds, boundary, spawn));
-  const facilities = new Map<string, string>();
-  for (const building of features.buildings) if (building.facility) facilities.set(building.id, building.facility);
-  const censuses = buildCensus(shapes, chunks.values(), facilities);
+  const details = new Map<string, BuildingDetails>();
+  for (const building of features.buildings) {
+    if (building.facility || building.dwellings !== undefined) {
+      details.set(building.id, { facility: building.facility ?? null, dwellings: building.dwellings, floorArea: building.floorArea });
+    }
+  }
+  const censuses = buildCensus(shapes, chunks.values(), details);
   const municipalitiesDir = join(outputDir, 'municipalities');
   await mkdir(municipalitiesDir, { recursive: true });
   let censusBytes = 0;

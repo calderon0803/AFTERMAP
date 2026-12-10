@@ -20,6 +20,7 @@ export const BUILDING_COLORS: Record<string, Rgb> = {
   residential: [0.62, 0.59, 0.53],
   commercial: [0.58, 0.6, 0.62],
   industrial: [0.5, 0.47, 0.43],
+  agricultural: [0.52, 0.5, 0.42],
   civic: [0.68, 0.64, 0.56],
   other: [0.57, 0.55, 0.51],
 };

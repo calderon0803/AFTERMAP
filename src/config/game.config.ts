@@ -61,7 +61,7 @@ export const CAMERA = {
 export const SAVE = {
   KEY_PREFIX: 'aftermap.save',
   /** Bump when the saved shape changes incompatibly; older saves are ignored. */
-  VERSION: 2,
+  VERSION: 3,
   /** Real seconds between autosaves (also saved when the tab is hidden or closed). */
   INTERVAL: 10,
 };
@@ -76,6 +76,112 @@ export const TIME = {
   SPEEDS: [1, 2, 4],
 };
 
+/**
+ * Municipal finances (src/game/economy.ts), inspired by Spanish local
+ * finance. Figures are yearly euros per inhabitant unless noted, in the range
+ * of real Spanish town halls (~1,000 €/inhabitant of budget).
+ */
+export const ECONOMY = {
+  /** Taxes the player sets in the fiscal by-laws; they take effect on 1 January. */
+  TAXES: {
+    /** IBI urbano, % of the cadastral value (legal range 0.4–1.1). */
+    ibi: { min: 0.4, max: 1.1, step: 0.05, initial: 0.65 },
+    /** IVTM coefficient over the state's minimum tariff (legal maximum 2). */
+    ivtm: { min: 1, max: 2, step: 0.1, initial: 1.4 },
+    /** IAE coefficient on business activity (legal range 0.4–3.8). */
+    iae: { min: 0.4, max: 3.8, step: 0.1, initial: 1.5 },
+    /** Waste and water fees, % of what those services cost. */
+    fees: { min: 40, max: 120, step: 5, initial: 90 },
+  },
+  /** Cadastral value of housing per inhabitant, €. */
+  HOUSING_VALUE_PER_RESIDENT: 35000,
+  /** Cadastral value of shops, offices and industry per m² of floor, €. */
+  BUSINESS_VALUE_PER_M2: 250,
+  /**
+   * Business floor per inhabitant counted, m²: at least this much (OSM misses
+   * many shops), at most that much (OSM files garages and barns as industry).
+   */
+  BUSINESS_FLOOR_PER_RESIDENT: [8, 30],
+  /** Vehicles per inhabitant and the state's minimum IVTM per vehicle, €. */
+  VEHICLES_PER_RESIDENT: 0.5,
+  IVTM_BASE: 60,
+  /** IAE per m² of business floor at coefficient 1, €. */
+  IAE_PER_M2: 0.5,
+  /**
+   * Capital gains tax, ICIO, fines, concessions and the like, per inhabitant:
+   * set for each town so the budget it inherits closes with START_SURPLUS
+   * (the law requires balanced budgets), within this range.
+   */
+  OTHER_INCOME: [20, 200],
+  START_SURPLUS: 0.04,
+  /** Participación en los tributos del Estado, by population. */
+  STATE_SHARE: [
+    { from: 0, perResident: 150 },
+    { from: 5000, perResident: 165 },
+    { from: 20000, perResident: 200 },
+    { from: 50000, perResident: 225 },
+    { from: 75000, perResident: 255 },
+  ],
+  /** Fondo de Cooperación Municipal del Gobierno de Cantabria. */
+  REGIONAL_SHARE: 40,
+  /**
+   * Municipal services (Ley 7/1985, art. 26, plus the usual ones): from what
+   * population the law requires them, yearly cost per inhabitant at normal
+   * quality, whether they grow with how spread out the town is, and whether
+   * the waste and water fees pay for them.
+   */
+  SERVICES: [
+    { id: 'administration', from: 0, cost: 180, networked: false, fee: false },
+    { id: 'lighting', from: 0, cost: 25, networked: true, fee: false },
+    { id: 'cemetery', from: 0, cost: 4, networked: false, fee: false },
+    { id: 'collection', from: 0, cost: 55, networked: true, fee: true },
+    { id: 'cleaning', from: 0, cost: 35, networked: true, fee: false },
+    { id: 'water', from: 0, cost: 50, networked: true, fee: true },
+    { id: 'sewer', from: 0, cost: 25, networked: true, fee: true },
+    { id: 'roads', from: 0, cost: 60, networked: true, fee: false },
+    { id: 'culture', from: 0, cost: 40, networked: false, fee: false },
+    { id: 'police', from: 5000, cost: 60, networked: false, fee: false },
+    { id: 'parks', from: 5000, cost: 25, networked: false, fee: false },
+    { id: 'library', from: 5000, cost: 12, networked: false, fee: false },
+    { id: 'treatment', from: 5000, cost: 20, networked: false, fee: true },
+    { id: 'social', from: 20000, cost: 50, networked: false, fee: false },
+    { id: 'civil_protection', from: 20000, cost: 6, networked: false, fee: false },
+    { id: 'fire', from: 20000, cost: 20, networked: false, fee: false },
+    { id: 'sports', from: 20000, cost: 25, networked: false, fee: false },
+    { id: 'transport', from: 50000, cost: 30, networked: true, fee: false },
+    { id: 'environment', from: 50000, cost: 15, networked: false, fee: false },
+  ],
+  /** Cost multiplier per quality level: recortado, normal, excelente. */
+  QUALITY_COST: [0.75, 1, 1.3],
+  /**
+   * Networked services (streets, lights, pipes) cost more per inhabitant in a
+   * spread-out town: (reference density / density) ^ exponent, within a range.
+   * Density in inhabitants per km² of the municipality.
+   */
+  DISPERSION_REFERENCE: 1000,
+  DISPERSION_EXPONENT: 0.2,
+  DISPERSION_RANGE: [0.9, 1.25],
+  /**
+   * Fixed yearly cost of running a town hall, on top of the per-inhabitant
+   * one, €; villages below FULL_FROM inhabitants pay their share of it
+   * (they pool secretaries and staff).
+   */
+  ADMINISTRATION_FIXED: { cost: 350000, fullFrom: 5000 },
+  /** Share of the year's current income the town starts with in the bank, and owes. */
+  START_CASH: 0.08,
+  START_DEBT: 0.3,
+  /** Loans: yearly interest, years to repay, legal limit as a share of current income. */
+  LOAN_RATE: 0.035,
+  LOAN_YEARS: 10,
+  DEBT_LIMIT: 1.1,
+  /** Yearly interest on a negative balance (a credit line at the bank). */
+  OVERDRAFT_RATE: 0.06,
+  /** Years closed in the red, one after another, before the region steps in. */
+  BANKRUPT_YEARS: 2,
+  /** Monthly population change at full attractiveness (+1) or repulsion (−1). */
+  MAX_MONTHLY_GROWTH: 0.003,
+};
+
 /** The governed municipality as drawn in the world (src/world/territory-mask.ts). */
 export const TERRITORY = {
   /** Longest side of the mask texture, pixels. */
@@ -87,6 +193,22 @@ export const TERRITORY = {
   /** Brightness left outside the municipality. */
   OUTSIDE_DIM: 0.5,
   EDGE_COLOR: 0xf2c14e,
+};
+
+/** How the population is housed in the census buildings (src/game/municipality.ts). */
+export const CENSUS = {
+  /**
+   * Least built floor per resident, m²: no home is packed tighter. Where OSM
+   * maps too few homes for the official population, the rest live in
+   * buildings the map does not have (Spain averages ~45 m² per resident).
+   */
+  MIN_FLOOR_PER_RESIDENT: 30,
+  /** Most residents per home when the Catastro gives the homes of each building. */
+  MAX_RESIDENTS_PER_DWELLING: 4,
+  /** Below this share of residents housed in mapped buildings, the game warns. */
+  LOW_COVERAGE: 0.9,
+  /** Footprint below which an untagged building counts as a shed, not a home, m². */
+  MIN_UNTAGGED_HOME: 40,
 };
 
 /** The map of the whole municipality in the corner. */

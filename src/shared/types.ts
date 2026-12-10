@@ -9,7 +9,7 @@
 /** A flat [x, z, x, z, ...] array of world meters. */
 export type FlatRing = number[];
 
-export type BuildingKind = 'residential' | 'commercial' | 'industrial' | 'civic' | 'other';
+export type BuildingKind = 'residential' | 'commercial' | 'industrial' | 'agricultural' | 'civic' | 'other';
 export type RoadKind = 'motorway' | 'primary' | 'secondary' | 'tertiary' | 'residential' | 'service' | 'footway';
 /** 'land' is the ground of a chunk the world's border crosses, cut to the land. */
 export type AreaKind = 'water' | 'green' | 'paved' | 'land';
@@ -137,6 +137,9 @@ export type CensusBuildings = {
   names: [number, string][];
   /** [building index, public service] (school, townhall...), from OSM tags. */
   facilities: [number, string][];
+  /** From the Catastro, when the world has it: homes and official built floor area (m²) per building. */
+  dwellings?: number[];
+  floor?: number[];
 };
 
 /** public/world/municipalities/<ine>.json */

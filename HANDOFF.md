@@ -17,16 +17,18 @@ supervivencia, la física (Rapier) y la costura de multijugador se **eliminaron*
 el historial de git (último commit de supervivencia: `35adc32`). El diseño del tycoon, sus
 decisiones y sus fases están en **[docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md)**.
 
-Estado: **fase 1 de 5 hecha** (base del tycoon): eliges municipio y te pones nombre, la
-cámara libre recorre tu término municipal (lo de fuera se ve apagado), cada edificio
+Estado: **fases 1 y 2 de 5 hechas**. Fase 1 (base): eliges municipio y te pones nombre,
+la cámara libre recorre tu término municipal (lo de fuera se ve apagado), cada edificio
 tiene ficha con sus vecinos, el tiempo corre con pausa y velocidades y la partida se
-guarda. Todavía no hay economía, construcción ni elecciones.
+guarda. Fase 2 (economía): cuentas mensuales, impuestos, calidad de los servicios
+obligatorios, deuda, cierre de año e intervención por quiebra. Todavía no hay
+construcción ni elecciones.
 
 ## 2. Arrancar
 
 ```bash
 npm install
-npm run world:cantabria   # el mundo del juego: toda Cantabria (descarga ~36 MB la 1.ª vez, ~30 s)
+npm run world:cantabria   # el mundo del juego: toda Cantabria (la 1.ª vez descarga OSM, 36 MB, y Catastro, ~75 MB; luego ~35 s)
 npm run dev               # http://localhost:5173
 ```
 
@@ -40,12 +42,14 @@ regenerarlo**: el juego lee los censos de `public/world/municipalities/`.
 Controles: `F1` abre la hoja de controles (se abre sola en la primera partida y para el
 tiempo). Resumen: `WASD`/flechas o arrastrar desplazan el mapa, `Shift` más rápido, rueda
 zoom, `Q`/`E` girar, **clic izquierdo** ficha de un edificio, clic en el minimapa para ir
-a un sitio, `Espacio` pausa, `1`-`3` velocidad, `Esc` cerrar, `F3` datos técnicos, `F4`
-sombras.
+a un sitio, `Espacio` pausa, `1`-`3` velocidad, `P` presupuesto, `I` impuestos, `O`
+servicios, `U` deuda, `Esc` cerrar, `F3` datos técnicos, `F4` sombras.
 
 **HUD** (`index.html`, `src/ui/hud.ts`, `src/ui/styles.css`), pensado para el jugador:
 arriba a la izquierda la barra del municipio (nombre, alcalde o alcaldesa, fecha con los
-botones de velocidad, habitantes y edificios); arriba a la derecha el minimapa del término
+botones de velocidad, habitantes, edificios y la caja con el resultado del último mes,
+que abre el presupuesto); abajo a la izquierda la barra de gobierno (presupuesto,
+impuestos, servicios, deuda); arriba a la derecha el minimapa del término
 con su leyenda y la atribución; a la izquierda la ficha del edificio pulsado; en el centro
 el registro de avisos. Lo técnico no se ve hasta `F3`.
 **Iconos**: de [game-icons.net](https://game-icons.net) (CC BY 3.0, hay que citarlos: van
@@ -89,7 +93,9 @@ config/cantabria.config.json  el mundo del juego: extracto de Geofabrik y fronte
 config/world.config.json   Torrelavega: ciudad sintética y fuentes Overpass / fichero
 tools/                     pipeline (Node, offline): Geofabrik/PBF | Overpass | fichero | sintética
   lib/census.ts            censo de edificios y población por municipio
-data/raw/                  descargas (extracto .osm.pbf, JSON de Overpass), sin versionar
+  lib/catastro.ts          edificios del Catastro (INSPIRE): descarga, ZIP, GML, UTM
+  balance-economy.ts       npm run balance: juega los 102 municipios para equilibrar la economía
+data/raw/                  descargas (extracto .osm.pbf, Catastro, JSON de Overpass), sin versionar
 public/world/              salida: manifest.json + regions/<rx>_<rz>.pack
                            + municipalities/<INE>.json (término y censo)   (generado)
 src/
@@ -99,13 +105,15 @@ src/
   engine/                  renderer, cámara isométrica libre, bucle de paso fijo, entrada
   world/                   streaming de chunks, worker de geometría, materiales con el
                            término, máscara del término (territory-mask.ts), paleta
-  game/                    ensamblado (game.ts), municipio y censo, calendario, guardado
-  ui/                      HUD, minimapa del término, mapa de inicio (start-map.ts), estilos
+  game/                    ensamblado (game.ts), municipio y censo, calendario, guardado,
+                           economía (economy.ts: funciones puras + createTreasury)
+  ui/                      HUD, ventana de hacienda (budget.ts), minimapa del término,
+                           mapa de inicio (start-map.ts), formatos (format.ts), estilos
 docs/                      decisión tecnológica, arquitectura, pipeline, diseño del tycoon
 ```
 
 Lectura recomendada en este orden: [docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md) →
-`src/game/game.ts` (orden de un frame) → `src/game/municipality.ts` →
+`src/game/game.ts` (orden de un frame) → `src/game/economy.ts` → `src/game/municipality.ts` →
 `src/world/chunk-manager.ts` (streaming).
 
 ## 5. Trampas que ya costaron caras
@@ -163,9 +171,18 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 - `npm run typecheck` (TypeScript estricto, ~2 s) es lo primero: caza errores de tipos e
   importaciones en todo el proyecto. `npm run build` lo incluye.
 - El juego expone `window.aftermap.debug` con `{ scene, renderer, camera, chunkManager,
-  calendar, municipality, manifest }`. Desde la consola se puede mover la cámara
-  (`camera.lookAt(x, z)`, `camera.setZoom(560)`), cambiar la fecha o consultar el censo
-  (`municipality.building('w579799658')`).
+  calendar, municipality, treasury, manifest }`. Desde la consola se puede mover la cámara
+  (`camera.lookAt(x, z)`, `camera.setZoom(560)`), consultar el censo
+  (`municipality.building('w579799658')`) o las cuentas (`treasury.state()`,
+  `treasury.forecast()`).
+- **`npm run balance`** (`tools/balance-economy.ts`) juega los 102 municipios cuatro años y
+  medio con una política fija (`--policy default|cheap|max|lux|cut`, `--min 5000`) usando
+  el mismo `src/game/economy.ts` que el juego. Tras tocar `ECONOMY` en la configuración,
+  pásalo: con `default` no debe quebrar ninguno.
+- **Para probar el cierre de año sin esperar**: en la pantalla de inicio (con el juego
+  aún sin cargar, así que nada lo sobrescribe) edita la partida en `localStorage`
+  (`days` a 200,5 es el 30 de diciembre de 2027; `economy.cash` y `economy.redYears`
+  fuerzan la quiebra) y pulsa Continuar.
 - **La partida se guarda sola**, también al recargar. Para probar desde cero usa
   `window.aftermap.resetSave()`: borrar `localStorage` a mano no basta, porque el guardado
   de `pagehide` lo vuelve a escribir al recargar. `window.aftermap.save()` fuerza un guardado.
@@ -181,8 +198,10 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 **Mundo: Cantabria entera.** `npm run world:cantabria` descarga el extracto regional de
 Geofabrik (`data/raw/cantabria-latest.osm.pbf`, 36 MB) y lo lee con un lector PBF propio
 sin dependencias (`tools/lib/pbf-reader.ts`, tres pasadas para no tener en memoria los
-nodos que nadie usa: 4,4 millones leídos en ~3 s). Resultado: **109.177 edificios,
-82.763 chunks en 393 regiones, 25 MB**, en ~30 s y menos de 1 GB de memoria. Pipeline en
+nodos que nadie usa: 4,4 millones leídos en ~3 s). Los **edificios vienen del Catastro**
+(ver abajo). Resultado: **150.946 edificios, 82.764 chunks en 393 regiones, 39 MB**, en
+~35 s (la primera vez, más la descarga del Catastro: 103 ZIP, ~75 MB, unos minutos) y
+menos de 1 GB de memoria. Pipeline en
 `tools/`: obtiene datos (Geofabrik/PBF, Overpass, fichero o generador),
 normaliza a edificios/viales/áreas, proyecta a plano local en metros, trocea en chunks
 de 256 m. Los viales se densifican y se cortan por chunk; las áreas se recortan contra
@@ -263,7 +282,7 @@ nivel 8), con el punto en su `admin_centre` (o `label`, o el centro de su térmi
 si ese punto cae dentro de la frontera (el extracto trae también municipios vecinos de
 Burgos o Palencia). Para cada uno escribe `public/world/municipalities/<INE>.json` con su
 **término simplificado a 4 m** y su **censo**: cada edificio cuyo centro cae dentro (id de
-OSM, uso, huella, plantas, centro, nombre y, si OSM lo dice, el **servicio público** que
+OSM o referencia catastral, uso, huella, plantas, centro, nombre y, si OSM lo dice, el **servicio público** que
 alberga: ayuntamiento, colegio, centro de salud, biblioteca, templo…; `facilityOf` en
 `osm-to-features.ts`). Va por columnas para ocupar poco: 4,4 MB los 102, Santander
 (17.475 edificios) 0,7 MB. La **población** es la etiqueta `population` de OSM (del INE);
@@ -299,14 +318,99 @@ textura por píxel y nada por chunk.
 
 **Ficha de edificio** (`hud.showFeature`). Clic izquierdo sobre un edificio: nombre (si lo
 tiene), servicio público o uso con su icono, plantas, huella, superficie construida y, en
-las viviendas, sus vecinos. Un edificio fuera del término lo dice. Un cono dorado flota
+las viviendas, sus vecinos y el IBI que pagan (los edificios públicos están exentos). Un
+edificio fuera del término lo dice.
+
+**Edificios del Catastro** (`tools/lib/catastro.ts`, bloque `catastro` de
+`config/cantabria.config.json`). OSM no tiene todos los edificios: en Cartes había 40 para
+5.866 habitantes, en Polanco 126 y en Piélagos 1.348 para 26.859 (comprobado contra el
+extracto y contra Overpass: no los perdía el pipeline). El Catastro los tiene todos. Su
+servicio INSPIRE de descarga publica un índice Atom por provincia
+(`.../INSPIRE/buildings/39/ES.SDGC.bu.atom_39.xml`) con un ZIP por municipio, que el
+pipeline guarda en `data/raw/catastro/39/` y no vuelve a bajar. Cada ZIP trae
+`building.gml` (planta, uso, **viviendas**, **superficie construida oficial**, estado) y
+`buildingpart.gml` (las piezas de cada edificio con sus **plantas sobre rasante**), en
+ETRS89 / UTM 30N (EPSG:25830). Sin dependencias: lector de ZIP propio
+(`tools/lib/zip-reader.ts`, `zlib.inflateRaw`), GML leído por búsqueda de etiquetas (Cartes:
+992 edificios en ~60 ms) y UTM → latitud/longitud con la serie de Snyder
+(`tools/lib/utm.ts`, centimétrica). Plantas de un edificio: la media de sus piezas
+ponderada por superficie. Se descartan las ruinas y lo que no tiene nada sobre rasante
+(sótanos, piscinas). Usos: residencial, agrario (`agricultural`, nuevo), industrial,
+oficinas y comercio (`commercial`) y servicios públicos (`civic`). Los códigos de
+municipio del Catastro **no** son los del INE (Santander es 39900), pero da igual: el censo
+se hace por posición.
+
+De OSM quedan los **nombres y los servicios públicos**: cada edificio de OSM con nombre o
+servicio se los pasa al edificio del Catastro que contiene más puntos de su planta (el
+centro y un punto cerca de cada esquina, para que un colegio en U cuyo centro es el patio
+encuentre su edificio). 3.649 los pasan. Los 421 servicios públicos sin edificio del
+Catastro debajo (sobre todo colegios, polideportivos e iglesias que el Catastro no
+publica) se dibujan con su forma de OSM; una veintena pueden solaparse con un vecino. Los
+726 nombres restantes se pierden. El id de un edificio del Catastro es `c` + su
+referencia catastral, y la ficha la enseña.
+
+**Viviendas.** Con el Catastro, la población del INE se reparte por **viviendas
+oficiales** (`dwellings` en el censo), no por superficie: un bloque de 40 pisos aloja 40
+veces una casa. Los habitantes por vivienda salen entre 1,9 y 2,3 en los municipios
+grandes. Ninguna vivienda aloja a más de 4 (`CENSUS.MAX_RESIDENTS_PER_DWELLING`); solo
+San Roque de Riomiera se queda corto (57 viviendas para 332 vecinos: sus cabañas pasiegas
+están como agrarias), y el juego lo avisa con `municipality.coverage()` por debajo del
+90 %, al empezar y en el título de los habitantes. No se puede jugar allí: el juego solo
+empieza en municipios de 5.000 habitantes o más.
+
+Sin el Catastro (los mundos de Overpass o sintéticos), las viviendas son los edificios
+`residential` y los que OSM deja sin uso (`building=yes`) con al menos 40 m² de huella,
+salvo los que albergan un servicio público, y el reparto es por superficie con un tope de
+un vecino por cada 30 m² (`CENSUS.MIN_FLOOR_PER_RESIDENT`).
+
+**Economía** (`src/game/economy.ts`, `ECONOMY` en la configuración, `src/ui/budget.ts`).
+Funciones puras sobre un estado serializable (`EconomyState`), sin DOM, para que
+`npm run balance` las ejecute en Node; `createTreasury` lo envuelve para el juego y avisa
+a la ventana de cada cambio. Todo son euros al año por habitante, del orden de los de un
+ayuntamiento español real:
+- **Ingresos.** IBI = tipo × valor catastral (35.000 € por habitante en vivienda más
+  250 €/m² de comercio e industria); IVTM = 0,5 vehículos por habitante × 60 € ×
+  coeficiente; IAE sobre la superficie de comercio e industria; tasas = un porcentaje del
+  coste de recogida, tratamiento, agua y alcantarillado; participación del Estado por
+  tramos de población; Fondo de Cooperación de Cantabria; y «otros» (plusvalías, ICIO,
+  multas).
+- **La superficie de negocio se acota** a entre 8 y 30 m² por habitante: OSM no tiene
+  muchos comercios y archiva como industria los garajes y las cuadras.
+- **«Otros ingresos» se calibra al empezar** para que el presupuesto heredado cierre con
+  un 4 % de superávit (la ley exige presupuestos equilibrados). Sin eso, los municipios
+  dispersos quebraban sin tocar nada. Se guarda por partida (`otherPerResident`).
+- **Gastos**: los servicios de `ECONOMY.SERVICES`, por tramo de población, a un coste por
+  habitante × calidad (0,75 / 1 / 1,3). Los de red (calles, alumbrado, agua, basura,
+  transporte) se encarecen en los municipios **dispersos**, según la densidad real
+  (habitantes por km² del término) y no según los edificios de OSM, que no son fiables.
+  La administración tiene además un coste fijo, que reparten los pueblos pequeños.
+- **Deuda**: préstamos a 10 años al 3,5 % con cuota fija (sistema francés), hasta el 110 %
+  de los ingresos corrientes. El ayuntamiento heredado debe el 30 % de un año y tiene en
+  caja el 8 %. La caja negativa paga un 6 % de descubierto.
+- **Calendario fiscal**: cada cambio de mes liquida una doceava parte del año más las
+  cuotas; el 31 de diciembre se cierra el ejercicio (`closeYear`), entran en vigor los
+  impuestos aprobados durante el año y se cuentan los años en rojo: dos seguidos y la
+  partida termina (se borra el guardado).
+- **Población**: cada mes cambia hasta un 0,3 % según el **atractivo** (−1 a +1): calidad
+  media de los servicios frente a lo que pagan los vecinos (IBI, vehículos y tasas; el IAE
+  no). Al cruzar 5.000, 20.000 o 50.000 habitantes cambian los servicios obligatorios.
+- Con los valores por defecto ningún municipio quiebra en cuatro años; con los impuestos
+  al mínimo o todo en «excelente», todos; con los impuestos al máximo, sobra dinero pero
+  se pierde un 6 % de población (en la fase 4 la aprobación lo castigará más).
+
+**Ventanas** (`src/ui/budget.ts`, `hud.showReport`, `hud.showFinal`). La hacienda, con
+pestañas de resumen (previsión anual y lo que va de año), impuestos (deslizadores con lo
+que recaudarían desde enero), servicios (tres niveles por servicio, con su coste) y deuda
+(pedir o amortizar). Se reconstruye entera con cada cambio de la tesorería, nunca por
+frame. El informe de cierre de año y la intervención paran el tiempo, como la hacienda y
+la ayuda. Un cono dorado flota
 sobre el edificio elegido; `Esc` o la × cierran.
 
 **Calendario** (`src/game/calendar.ts`, `TIME`). Empieza el **12 de junio de 2027** (toma
 de posesión tras las municipales de mayo). Avanza en días de juego a 1 día por segundo a
 ×1 (un mes en 30 s, una legislatura en 24 min), con ×2 y ×4. Las fechas se calculan en UTC.
-Avisa al empezar cada mes y cada año: ahí colgará la fase 2 la liquidación de cuentas.
-La hoja de controles (`F1`) para el tiempo.
+Cada cambio de mes liquida las cuentas y cada cambio de año cierra el ejercicio. La hoja de
+controles, la hacienda y el informe de fin de año paran el tiempo.
 
 **Minimapa** (`src/ui/minimap.ts`). El término entero, con el norte arriba: su tierra,
 cada edificio del censo como un cuadrado del tamaño de su huella y del color de su uso, el
@@ -315,25 +419,25 @@ proyectadas al plano del suelo). El mapa se dibuja una vez en un canvas aparte; 
 redibujado solo lo copia y traza la vista. Clic o arrastre sobre él llevan la cámara.
 
 **Guardado** (`src/game/save.ts`). `localStorage`, una ranura por mundo
-(`aftermap.save.v2.<nombre>.<fuente>`). Guarda el municipio (código INE), el alcalde o
-alcaldesa, los días transcurridos, la velocidad, si estaba en pausa y la cámara, cada 10 s
-de tiempo real, al ocultar la pestaña y al cerrarla. Si el almacenamiento falla (ventana
-privada, cuota), el juego sigue sin guardar. Las partidas de supervivencia (v1) se ignoran.
+(`aftermap.save.v3.<nombre>.<fuente>`). Guarda el municipio (código INE), el alcalde o
+alcaldesa, los días transcurridos, la velocidad, si estaba en pausa, la cámara y la
+economía entera (`restoreEconomyState` la revisa campo a campo al cargarla), cada 10 s
+de tiempo real, al ocultar la pestaña, al cerrarla y al cerrar cada año. Si el
+almacenamiento falla (ventana privada, cuota), el juego sigue sin guardar. Las partidas
+anteriores (v1 de supervivencia, v2 de la fase 1) se ignoran.
 Cambiar el formato exige subir `SAVE.VERSION`.
 
 ## 8. Qué falta, por orden de valor
 
-Las fases 2 a 5 de [docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md):
+Las fases 3 a 5 de [docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md):
 
-1. **Economía.** Ingresos (IBI, IVTM, IAE, tasas, transferencias) y gastos mensuales,
-   ventana de presupuesto e impuestos, servicios obligatorios por tramo de población con
-   niveles de calidad, deuda y bancarrota, informe de fin de año.
-2. **Construcción.** Solares libres, colocación de equipamientos con validación (edificios,
+1. **Construcción.** Solares libres, colocación de equipamientos con validación (edificios,
    calles, término, pendiente: `chunkManager.isInsideBuilding` y `municipality.contains`
-   ya están), obras con duración y cobertura de servicios.
-3. **Política.** Grupos de vecinos y aprobación, peticiones y eventos, solicitudes al
+   ya están), obras con duración y cobertura de servicios. Se pagarán con la caja y los
+   préstamos de la fase 2, y su mantenimiento entrará como un gasto más.
+2. **Política.** Grupos de vecinos y aprobación, peticiones y eventos, solicitudes al
    Gobierno de Cantabria, campaña y elecciones cada 4 años, fin de partida.
-4. **Pulido.** Gráficas, noticias, tutorial, equilibrado y sonido. La paleta de colores
+3. **Pulido.** Gráficas, noticias, tutorial, equilibrado y sonido. La paleta de colores
    (`src/world/palette.ts`) sigue siendo la apagada del juego de supervivencia: un tycoon
    pide una más viva.
 
@@ -362,4 +466,6 @@ Las fases 2 a 5 de [docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md):
 
 Código propio. Three.js (MIT) y Vite (MIT): compatibles con un producto comercial. Si se usan datos de OpenStreetMap, la ODbL exige atribución y
 compartir las mejoras **de los datos**, no del código; el HUD muestra la atribución que
-indique `config/world.config.json`.
+indique `config/world.config.json`. Los edificios del Catastro son de uso libre, también
+comercial, citando a la **Dirección General del Catastro** como autora; la atribución de
+`config/cantabria.config.json` la incluye.

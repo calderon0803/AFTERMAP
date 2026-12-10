@@ -14,6 +14,9 @@ import type { PolygonIndex } from '../../src/shared/polygon-index.ts';
 /** Residential floor area per inhabitant when no municipality gives a figure to calibrate with. */
 const DEFAULT_FLOOR_PER_PERSON = 45;
 
+/** What the census needs beyond a chunk's building: its public service, and the Catastro's figures. */
+export type BuildingDetails = { facility: string | null; dwellings?: number; floorArea?: number };
+
 /** A municipality before its census: outline for the lookup, plus what goes in the files. */
 export type MunicipalityShape = {
   ine: string;
@@ -44,14 +47,16 @@ const ringStats = (ring: number[]): { area: number; x: number; z: number } => {
 const emptyBuildings = (): CensusBuildings => ({ ids: [], kind: [], area: [], levels: [], x: [], z: [], names: [], facilities: [] });
 
 /**
- * @param facilities building id -> public service, from the OSM tags
+ * @param details building id -> public service (from OSM) and homes and floor area (from the Catastro)
  * @returns one census per municipality, population always filled in
  */
 export const buildCensus = (
   shapes: MunicipalityShape[],
   chunks: Iterable<ChunkData>,
-  facilities: Map<string, string>,
+  details: Map<string, BuildingDetails>,
 ): MunicipalityData[] => {
+  // The Catastro's columns only exist when the world has its figures.
+  const official = [...details.values()].some((detail) => detail.dwellings !== undefined);
   const kinds: string[] = [];
   const kindIndex = (kind: string): number => {
     let index = kinds.indexOf(kind);
@@ -81,8 +86,12 @@ export const buildCensus = (
       buildings.x.push(Math.round(outer.x * 10) / 10);
       buildings.z.push(Math.round(outer.z * 10) / 10);
       if (building.name) buildings.names.push([index, building.name]);
-      const facility = facilities.get(building.id);
-      if (facility) buildings.facilities.push([index, facility]);
+      const detail = details.get(building.id);
+      if (detail?.facility) buildings.facilities.push([index, detail.facility]);
+      if (official) {
+        (buildings.dwellings ??= []).push(detail?.dwellings ?? 0);
+        (buildings.floor ??= []).push(Math.round(detail?.floorArea ?? area * levels));
+      }
       if (building.kind === 'residential') census.residentialFloor += area * levels;
     }
   }

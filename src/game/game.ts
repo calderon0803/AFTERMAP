@@ -2,7 +2,8 @@
  * Game assembly.
  *
  * Wires the layers together and owns the order of a frame:
- *   fixed tick -> the calendar (game days, months, years)
+ *   fixed tick -> the calendar (game days, months, years) -> the accounts
+ *                 (settled each month, closed each year)
  *   frame      -> camera (keys, drag, zoom) -> streaming -> map -> UI -> draw
  *
  * The player governs one municipality: its census and outline come from the
@@ -14,7 +15,7 @@
 
 import * as THREE from 'three';
 
-import { SAVE, TIME, WORLD_PATH } from '../config/game.config.ts';
+import { CENSUS, SAVE, TIME, WORLD_PATH } from '../config/game.config.ts';
 import { createIsoCamera } from '../engine/iso-camera.ts';
 import { createInput } from '../engine/input.ts';
 import { createLoop } from '../engine/loop.ts';
@@ -23,12 +24,17 @@ import { createProjector } from '../shared/projection.ts';
 import { createChunkManager } from '../world/chunk-manager.ts';
 import { createTerritoryMask } from '../world/territory-mask.ts';
 import { createMinimap } from '../ui/minimap.ts';
+import { createBudgetWindow, reportHtml } from '../ui/budget.ts';
+import { escapeHtml, formatMoney, formatNumber } from '../ui/format.ts';
 import { createCalendar } from './calendar.ts';
+import { createTreasury, debtOf, ibiOf, restoreEconomyState, sumOf, townProfile } from './economy.ts';
 import { createMunicipality, loadMunicipality } from './municipality.ts';
 import { createSaveSlot } from './save.ts';
 import type { Hud } from '../ui/hud.ts';
 import type { BuildingMeta, Municipality, WorldManifest } from '../shared/types.ts';
 import type { Mayor, SaveData } from './save.ts';
+import type { Ledger } from './economy.ts';
+import type { BudgetTab } from '../ui/budget.ts';
 
 /** Chunks around the town hall loaded before the game shows. */
 const BOOT_RADIUS = 1;
@@ -46,6 +52,8 @@ export const loadManifest = async (): Promise<WorldManifest> => {
     );
   }
 };
+
+const sumBalance = (ledger: Ledger | null): number => (ledger ? sumOf(ledger.income) - sumOf(ledger.expense) : 0);
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
@@ -91,9 +99,20 @@ export const createGame = async ({
   hud.setBoot(`Abriendo el padrón de ${town.name}…`, 0.2);
   const municipality = createMunicipality(await loadMunicipality(town.ine));
   hud.setGovernment(
-    { name: municipality.name, buildings: municipality.buildingCount(), populationEstimated: municipality.data.populationEstimated },
+    {
+      name: municipality.name,
+      buildings: municipality.buildingCount(),
+      populationEstimated: municipality.data.populationEstimated,
+      coverage: municipality.coverage(),
+    },
     mayor,
   );
+
+  // The finances: the census gives the town's shape, the save its accounts.
+  const profile = townProfile(municipality.data);
+  const treasury = createTreasury(profile, restoreEconomyState(saved?.economy, profile, municipality.population()));
+  municipality.setPopulation(treasury.state().population);
+  let ended = false;
 
   hud.setBoot('Preparando el renderizador…', 0.35);
   const { renderer, scene, followSun, fitView, resize, gpu } = createRenderer(canvas);
@@ -136,6 +155,7 @@ export const createGame = async ({
       speed: calendar.speedIndex(),
       paused: calendar.isPaused(),
       camera: { x: Math.round(focus.x), z: Math.round(focus.z), zoom: Math.round(camera.getViewSize()) },
+      economy: treasury.state(),
     });
   };
 
@@ -158,7 +178,10 @@ export const createGame = async ({
   const select = (meta: BuildingMeta | null): void => {
     selected = meta;
     marker.visible = meta !== null;
-    hud.showFeature(meta ? { meta, census: municipality.building(meta.id) } : null);
+    const census = meta ? municipality.building(meta.id) : null;
+    // Public buildings are exempt from IBI.
+    const ibi = census && !census.facility ? ibiOf(treasury.state(), census.kind, census.floorArea, census.residents) : null;
+    hud.showFeature(meta ? { meta, census, ibi: ibi && ibi >= 1 ? ibi : null } : null);
   };
   hud.onFeatureClosed(() => {
     selected = null;
@@ -173,6 +196,74 @@ export const createGame = async ({
     if (value === 'pause') togglePause();
     else calendar.setSpeed(value);
   });
+
+  // -------------------------------------------------------------- finances
+  const budget = createBudgetWindow(treasury, { year: () => calendar.date().getUTCFullYear() });
+  const openWindow = (tab: BudgetTab): void => {
+    if (ended || hud.isReportOpen()) return;
+    hud.toggleHelp(false);
+    budget.toggle(tab);
+  };
+  hud.onWindow(openWindow);
+
+  /** Windows that stop the clock: nobody reads them while the months go by. */
+  const isModalOpen = (): boolean => ended || hud.isHelpOpen() || budget.isOpen() || hud.isReportOpen();
+
+  const endGame = (): void => {
+    ended = true;
+    budget.close();
+    const state = treasury.state();
+    const first = state.reports[0];
+    hud.showFinal(
+      `<p class="report__verdict is-bad">El Gobierno de Cantabria interviene las cuentas de ${escapeHtml(municipality.name)}</p>
+      <p class="window__note">${escapeHtml(mayor.name)} cerró ${state.redYears} años seguidos con la caja en negativo. Un interventor se hace cargo de la hacienda municipal: aquí termina tu mandato.</p>
+      <div class="facts">
+        <div><span>Caja</span><b class="is-bad">${formatMoney(state.cash)}</b></div>
+        <div><span>Deuda viva</span><b>${formatMoney(debtOf(state))}</b></div>
+        <div><span>Habitantes</span><b>${formatNumber(first?.populationStart ?? state.population)} → ${formatNumber(state.population)}</b></div>
+      </div>`,
+      () => {
+        savingEnabled = false;
+        saveSlot.clear();
+        window.location.reload();
+      },
+    );
+    saveSlot.clear();
+    savingEnabled = false;
+  };
+
+  /** The month that just ended: its accounts, and what changed with them. */
+  const settleMonth = (): void => {
+    const news = treasury.settleMonth();
+    municipality.setPopulation(treasury.state().population);
+    for (const tier of news.tiersCrossed) {
+      say(
+        tier.up
+          ? `${municipality.name} supera los ${formatNumber(tier.from)} habitantes: la ley le exige nuevos servicios`
+          : `${municipality.name} baja de ${formatNumber(tier.from)} habitantes: algunos servicios dejan de ser obligatorios`,
+        tier.up ? 'good' : 'bad',
+      );
+    }
+    if (treasury.state().cash < 0 && treasury.state().cash - news.balance >= 0) say('La caja entra en números rojos', 'bad');
+  };
+
+  /** 31 December: the year's report, the new by-laws, and the reckoning. */
+  const closeYear = (year: number): void => {
+    const hadPendingTaxes = treasury.state().pendingTaxes !== null;
+    const { report, bankrupt } = treasury.closeYear(year);
+    if (bankrupt) {
+      endGame();
+      return;
+    }
+    let html = reportHtml(report);
+    if (hadPendingTaxes) html += '<p class="window__note">Desde hoy rigen las nuevas ordenanzas fiscales.</p>';
+    if (treasury.state().redYears > 0) {
+      html += '<p class="window__warning">El año cierra con la caja en negativo. Si el próximo también, el Gobierno de Cantabria intervendrá el ayuntamiento.</p>';
+    }
+    budget.close();
+    hud.showReport(`Cierre del ejercicio ${year}`, html, () => saveNow());
+    saveNow();
+  };
 
   // ------------------------------------------------------------------ input
   const raycaster = new THREE.Raycaster();
@@ -198,8 +289,10 @@ export const createGame = async ({
     onToggleHelp: (open) => hud.toggleHelp(open),
     onEscape: () => {
       if (hud.isHelpOpen()) hud.toggleHelp(false);
+      else if (budget.isOpen()) budget.close();
       else select(null);
     },
+    onWindow: openWindow,
   });
 
   // --------------------------------------------------------------- preload
@@ -228,11 +321,12 @@ export const createGame = async ({
   let clock = 0;
 
   const fixedUpdate = (step: number): void => {
-    // The controls sheet stops the calendar: nobody reads it while the months go by.
-    if (hud.isHelpOpen()) return;
+    if (isModalOpen()) return;
     const tick = calendar.advance(step);
-    if (tick.newYear) say(`Feliz año ${calendar.date().getUTCFullYear()}`, 'good');
-    else if (tick.newMonth) say(`Empieza ${calendar.monthName()}`);
+    if (!tick.newMonth) return;
+    settleMonth();
+    if (tick.newYear) closeYear(calendar.date().getUTCFullYear() - 1);
+    else say(`Empieza ${calendar.monthName()}`);
   };
 
   /** The ground the camera shows, for the minimap: where the screen's corners meet the focus plane. */
@@ -288,6 +382,8 @@ export const createGame = async ({
       paused: calendar.isPaused(),
       speedIndex: calendar.speedIndex(),
       population: municipality.population(),
+      cash: treasury.state().cash,
+      monthBalance: treasury.state().lastMonth ? sumBalance(treasury.state().lastMonth) : null,
       fps: loop.metrics.fps,
       frameMs: loop.metrics.frameMs,
       chunksReady: chunkManager.stats.ready,
@@ -309,7 +405,7 @@ export const createGame = async ({
 
   return {
     /** Handles for the console while developing; nothing in the game uses them. */
-    debug: { gpu, scene, renderer, camera, chunkManager, calendar, municipality, manifest, speeds: TIME.SPEEDS },
+    debug: { gpu, scene, renderer, camera, chunkManager, calendar, municipality, treasury, manifest, speeds: TIME.SPEEDS },
 
     /** Writes the current progress to the browser now. */
     save: saveNow,
@@ -332,6 +428,13 @@ export const createGame = async ({
         'good',
       );
       if (municipality.data.populationEstimated) say('OSM no da la población oficial de este municipio: es una estimación');
+      const coverage = municipality.coverage();
+      if (coverage < CENSUS.LOW_COVERAGE) {
+        say(
+          `El mapa solo tiene viviendas para el ${Math.round(coverage * 100)} % de los vecinos de ${municipality.name}: el resto vive en edificios que no recoge`,
+          'bad',
+        );
+      }
       // First game: the controls sheet opens by itself.
       if (!saved) hud.toggleHelp(true);
       if (gpu.software) {
