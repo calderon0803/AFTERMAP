@@ -36,7 +36,12 @@ export const ROAD_COLORS: Record<string, Rgb> = {
   residential: [0.33, 0.33, 0.34],
   service: [0.35, 0.35, 0.35],
   footway: [0.42, 0.4, 0.37],
+  // The ballast bed; the rails on it are RAIL_COLOR.
+  rail: [0.36, 0.32, 0.29],
 };
+
+/** The steel rails laid on a railway's ballast. */
+export const RAIL_COLOR: Rgb = [0.2, 0.2, 0.21];
 
 export const AREA_COLORS: Record<string, Rgb> = {
   water: [0.19, 0.27, 0.32],

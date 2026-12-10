@@ -14,18 +14,13 @@
  *   - areas:     chunk ground plus water / parks / paved surfaces
  */
 
+import { buildOccupancy } from './occupancy.ts';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { BUILDING_LOD } from '../config/game.config.ts';
 import type { BuildingMeta, BuildingTile, BuiltChunk, ChunkBuilding, ChunkData, ChunkRoad, FlatRing, MeshArrays } from '../shared/types.ts';
-import {
-  AREA_COLORS,
-  BUILDING_COLORS,
-  ROAD_COLORS,
-  ROOF_TINT,
-  shadeVariationOf,
-} from './palette.ts';
+import { AREA_COLORS, BUILDING_COLORS, RAIL_COLOR, ROAD_COLORS, ROOF_TINT, shadeVariationOf } from './palette.ts';
 import { simplifyRing } from './ring-simplify.ts';
 import { createTerrainGrid, heightRange, pushDrapedPolygon, pushTerrainGrid } from './terrain.ts';
 import type { TerrainGrid } from './terrain.ts';
@@ -59,8 +54,13 @@ const ROAD_Y = 0.03;
  * orthographic depth buffer resolves far finer than that). Roads of one kind
  * share a colour, so where they overlap it does not show.
  */
-const ROAD_LAYERS = ['footway', 'service', 'residential', 'tertiary', 'secondary', 'primary', 'motorway'];
+const ROAD_LAYERS = ['rail', 'footway', 'service', 'residential', 'tertiary', 'secondary', 'primary', 'motorway'];
+/** Distance between the two rails (Iberian and metre gauge alike, at this scale), meters. */
+const RAIL_GAUGE = 1.4;
+const RAIL_WIDTH = 0.3;
 const ROAD_LAYER_STEP = 0.005;
+/** Between a railway's ballast and the footway layer above it. */
+const RAIL_LIFT = ROAD_LAYER_STEP / 2;
 const roadYOf = (kind: string): number => {
   const layer = ROAD_LAYERS.indexOf(ROAD_COLORS[kind] ? kind : 'residential');
   return ROAD_Y + Math.max(0, layer) * ROAD_LAYER_STEP;
@@ -293,7 +293,7 @@ const footprintOf = (ring: number[]): { minX: number, minZ: number, maxX: number
 
 /**
  * Road ribbons. Segments are extended by half a width at both ends so corners
- * overlap instead of leaving a notch.
+ * overlap instead of leaving a notch. A railway is its ballast plus two rails.
  */
 const buildRoads = (roads: ChunkRoad[], grid: TerrainGrid | null): ReturnType<typeof createSink> => {
   const sink = createSink();
@@ -315,27 +315,37 @@ const buildRoads = (roads: ChunkRoad[], grid: TerrainGrid | null): ReturnType<ty
 
       const ux = dx / length;
       const uz = dz / length;
-      const ex = ux * half;
-      const ez = uz * half;
-      const px = -uz * half;
-      const pz = ux * half;
+      /** A strip along the segment, `offset` meters to its left, `stripHalf` each side. */
+      const strip = (offset: number, stripHalf: number, y: number, rgb: typeof color): void => {
+        const ex = ux * stripHalf;
+        const ez = uz * stripHalf;
+        const px = -uz * stripHalf;
+        const pz = ux * stripHalf;
+        const ox = -uz * offset;
+        const oz = ux * offset;
+        pushDrapedPolygon(
+          sink,
+          [
+            x0 + ox - ex + px,
+            z0 + oz - ez + pz,
+            x1 + ox + ex + px,
+            z1 + oz + ez + pz,
+            x1 + ox + ex - px,
+            z1 + oz + ez - pz,
+            x0 + ox - ex - px,
+            z0 + oz - ez - pz,
+          ],
+          grid,
+          y,
+          rgb,
+        );
+      };
 
-      pushDrapedPolygon(
-        sink,
-        [
-          x0 - ex + px,
-          z0 - ez + pz,
-          x1 + ex + px,
-          z1 + ez + pz,
-          x1 + ex - px,
-          z1 + ez - pz,
-          x0 - ex - px,
-          z0 - ez - pz,
-        ],
-        grid,
-        lift,
-        color,
-      );
+      strip(0, half, lift, color);
+      if (road.kind === 'rail') {
+        strip(RAIL_GAUGE / 2, RAIL_WIDTH / 2, lift + RAIL_LIFT, RAIL_COLOR);
+        strip(-RAIL_GAUGE / 2, RAIL_WIDTH / 2, lift + RAIL_LIFT, RAIL_COLOR);
+      }
     }
   }
 
@@ -400,6 +410,7 @@ const geometryToArrays = (geometry: THREE.BufferGeometry | null): MeshArrays | n
 export const buildChunkGeometry = (chunk: ChunkData, chunkSize: number): BuiltChunk => {
   const grid = chunk.terrain ? createTerrainGrid(chunk.terrain, chunk.cx, chunk.cz, chunkSize) : null;
   const { tiles, meta, boxes } = buildBuildings(chunk.buildings ?? [], chunk, chunkSize, grid);
+  const occupancy = buildOccupancy(chunk, chunkSize);
 
   return {
     key: chunk.key,
@@ -408,6 +419,8 @@ export const buildChunkGeometry = (chunk: ChunkData, chunkSize: number): BuiltCh
     areas: sinkToArrays(buildAreas(chunk, chunkSize, grid)),
     footprints: boxes,
     meta,
+    occupancy: occupancy.cells,
+    overhangs: occupancy.overhangs,
     ...(grid && chunk.terrain ? { terrain: { samples: grid.samples, heights: Float32Array.from(chunk.terrain.heights) } } : {}),
   };
 };
@@ -429,7 +442,8 @@ export const transferablesOf = (built: BuiltChunk): ArrayBuffer[] => {
     if (!layer) continue;
     buffers.push(layer.position.buffer, layer.normal.buffer, layer.color.buffer);
   }
-  buffers.push(built.footprints.buffer);
+  buffers.push(built.footprints.buffer, built.occupancy.buffer);
+  for (const ring of built.overhangs) buffers.push(ring.buffer);
   if (built.terrain) buffers.push(built.terrain.heights.buffer);
   return buffers as ArrayBuffer[];
 };

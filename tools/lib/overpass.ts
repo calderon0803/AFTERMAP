@@ -16,6 +16,7 @@ export const buildQuery = (bbox: { south: number, west: number, north: number, e
   way["building"](${box});
   relation["building"]["type"="multipolygon"](${box});
   way["highway"](${box});
+  way["railway"~"^(rail|narrow_gauge|light_rail|tram|preserved|disused)$"](${box});
   way["natural"="water"](${box});
   relation["natural"="water"]["type"="multipolygon"](${box});
   way["waterway"="riverbank"](${box});

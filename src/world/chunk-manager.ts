@@ -26,6 +26,7 @@ import { chunkDistance, chunkIndexOf, chunkKey, parseChunkKey } from '../shared/
 import { createPolygonIndex } from '../shared/polygon-index.ts';
 import { parseRegionHeader, REGION_HEADER_BYTES, regionOf } from '../shared/region-pack.ts';
 import { createFootprintGrid } from './footprint-grid.ts';
+import { BUILDING, FREE, insideFlatRing, occupancyCellsOf } from './occupancy.ts';
 import { createWorldMaterials } from './materials.ts';
 import type { TerritoryMask } from './materials.ts';
 import { OUTSIDE_COLOR } from './palette.ts';
@@ -56,6 +57,9 @@ type ChunkRecord = {
   footprints?: FootprintGrid | null;
   /** Relief of the chunk, for heightAt(); null in flat worlds. */
   terrain?: TerrainGrid | null;
+  /** What its ground is taken by (src/world/occupancy.ts). */
+  occupancy?: Uint8Array;
+  overhangs?: Float32Array[];
   triangles?: number;
 };
 
@@ -188,6 +192,8 @@ export const createChunkManager = ({ scene, manifest }: { scene: THREE.Scene; ma
     record.group = group;
     record.geometries = geometries;
     record.meta = built.meta;
+    record.occupancy = built.occupancy;
+    record.overhangs = built.overhangs;
     record.terrain = built.terrain ? createTerrainGrid(built.terrain, ...parseChunkKey(built.key), chunkSize) : null;
     {
       const [cx, cz] = parseChunkKey(built.key);
@@ -484,6 +490,37 @@ export const createChunkManager = ({ scene, manifest }: { scene: THREE.Scene; ma
     return record.terrain ? terrainHeightAt(record.terrain, x, z) : 0;
   };
 
+  const occupancyCells = occupancyCellsOf(chunkSize);
+  const occupancyCell = chunkSize / occupancyCells;
+
+  /**
+   * What takes the ground at a point: FREE, WATER, BUILDING, ROAD or RAIL
+   * (src/world/occupancy.ts); null while its chunk is not loaded. Where the
+   * pipeline made no chunk there is nothing at all: free ground.
+   */
+  const occupancyAt = (x: number, z: number): number | null => {
+    const cx = chunkIndexOf(x, chunkSize);
+    const cz = chunkIndexOf(z, chunkSize);
+    const location = locate(cx, cz);
+    if (location === undefined) return null;
+    if (location === null) return FREE;
+    const record = chunks.get(chunkKey(cx, cz));
+    if (!record || record.state !== 'ready' || !record.occupancy) return null;
+    const column = Math.min(occupancyCells - 1, Math.floor((x - cx * chunkSize) / occupancyCell));
+    const row = Math.min(occupancyCells - 1, Math.floor((z - cz * chunkSize) / occupancyCell));
+    const value = record.occupancy[row * occupancyCells + column];
+    if (value !== FREE) return value;
+    // Buildings of the neighbours that stick out over this chunk.
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        if (dx === 0 && dz === 0) continue;
+        const neighbour = chunks.get(chunkKey(cx + dx, cz + dz));
+        for (const ring of neighbour?.overhangs ?? []) if (insideFlatRing(ring, x, z)) return BUILDING;
+      }
+    }
+    return FREE;
+  };
+
   /**
    * Whether a point is inside the world's border (always, without one).
    */
@@ -623,6 +660,7 @@ export const createChunkManager = ({ scene, manifest }: { scene: THREE.Scene; ma
     isReadyAt,
     isInWorld,
     heightAt,
+    occupancyAt,
     areaProgress,
     pickables,
     featureAt,
@@ -631,6 +669,8 @@ export const createChunkManager = ({ scene, manifest }: { scene: THREE.Scene; ma
     setDetail,
     /** Dims everything outside the governed municipality (src/world/materials.ts). */
     setTerritory: (mask: TerritoryMask | null) => materials.setTerritory(mask),
+    /** Tints the territory with a map layer (src/world/coverage-layer.ts); null removes it. */
+    setLayer: (texture: THREE.Texture | null) => materials.setLayer(texture),
     dispose,
   };
 };

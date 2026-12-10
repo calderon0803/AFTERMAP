@@ -10,6 +10,9 @@
  * thin line of constant screen width. The territory is a mask texture laid on
  * the ground plane (src/world/territory-mask.ts) sampled by world position, so
  * it costs one texture fetch per pixel and nothing per chunk.
+ *
+ * A second texture over the same ground can tint the municipality with a map
+ * layer (src/world/coverage-layer.ts): the coverage of its services.
  */
 
 import * as THREE from 'three';
@@ -35,6 +38,8 @@ uniform vec2 uTerritorySize;
 uniform float uTerritoryOn;
 uniform vec3 uTerritoryEdge;
 uniform float uTerritoryDim;
+uniform sampler2D uLayer;
+uniform float uLayerOn;
 `;
 
 // After the lit colour is known, before fog: fog then covers both sides alike.
@@ -44,6 +49,10 @@ const FRAGMENT_TERRITORY = `
   vec2 territoryUv = (vTerritoryXZ - uTerritoryMin) / uTerritorySize;
   float inBox = step(0.0, territoryUv.x) * step(0.0, territoryUv.y) * step(territoryUv.x, 1.0) * step(territoryUv.y, 1.0);
   float inside = mix(1.0, texture2D(uTerritory, clamp(territoryUv, 0.0, 1.0)).r * inBox, uTerritoryOn);
+  // The map layer: its colour, lit like the surface it lands on.
+  vec4 layer = texture2D(uLayer, clamp(territoryUv, 0.0, 1.0));
+  float shade = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, layer.rgb * (0.35 + 1.1 * shade), uLayerOn * layer.a * inBox * 0.6);
   float grey = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
   vec3 outsideColor = mix(vec3(grey), gl_FragColor.rgb, 0.3) * uTerritoryDim;
   gl_FragColor.rgb = mix(outsideColor, gl_FragColor.rgb, smoothstep(0.25, 0.75, inside));
@@ -66,6 +75,8 @@ export const createWorldMaterials = () => {
     uTerritoryOn: { value: 0 },
     uTerritoryEdge: { value: new THREE.Color(TERRITORY.EDGE_COLOR) },
     uTerritoryDim: { value: TERRITORY.OUTSIDE_DIM },
+    uLayer: { value: blank as THREE.Texture },
+    uLayerOn: { value: 0 },
   };
 
   const withTerritory = (material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial => {
@@ -99,6 +110,15 @@ export const createWorldMaterials = () => {
         uniforms.uTerritoryMin.value.set(mask.min.x, mask.min.z);
         uniforms.uTerritorySize.value.set(mask.size.x, mask.size.z);
       }
+    },
+
+    /**
+     * Tints the ground with a map layer laid over the territory's box; null
+     * takes it away. Needs the territory set: the layer shares its placement.
+     */
+    setLayer: (texture: THREE.Texture | null): void => {
+      uniforms.uLayerOn.value = texture ? 1 : 0;
+      uniforms.uLayer.value = texture ?? blank;
     },
 
     dispose: () => {

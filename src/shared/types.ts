@@ -10,7 +10,7 @@
 export type FlatRing = number[];
 
 export type BuildingKind = 'residential' | 'commercial' | 'industrial' | 'agricultural' | 'civic' | 'other';
-export type RoadKind = 'motorway' | 'primary' | 'secondary' | 'tertiary' | 'residential' | 'service' | 'footway';
+export type RoadKind = 'motorway' | 'primary' | 'secondary' | 'tertiary' | 'residential' | 'service' | 'footway' | 'rail';
 /** 'land' is the ground of a chunk the world's border crosses, cut to the land. */
 export type AreaKind = 'water' | 'green' | 'paved' | 'land';
 
@@ -189,4 +189,10 @@ export type BuiltChunk = {
   meta: BuildingMeta[];
   /** Relief, for heightAt() on the main thread; absent in flat worlds. */
   terrain?: { samples: number; heights: Float32Array };
+  /**
+   * What the ground is taken by, PLACEMENT.CELL meters a cell, row-major
+   * (src/world/occupancy.ts), and the outlines of buildings that stick out of the chunk.
+   */
+  occupancy: Uint8Array;
+  overhangs: Float32Array[];
 };

@@ -290,19 +290,58 @@ const coveringBuilding = (ring: LatLon[], catastro: CatastroBuilding[], cells: M
   return best === null ? null : catastro[best];
 };
 
+/** Points per side of the grid that measures how much of an OSM outline the Catastro covers. */
+const COVER_GRID = 6;
 /**
- * What OSM knows that the Catastro does not: names and public services.
- * Each OSM building that has them passes them to the Catastro building that
- * holds most of it; OSM's own shapes are then dropped, so nothing is drawn twice.
- * A public service with no Catastro building under it (a school the Catastro
- * draws as a parcel of several pieces, a new sports hall) keeps its OSM shape:
- * the census must not lose it.
- * @returns how many OSM buildings found their Catastro building, and the services that did not
+ * Share of an OSM outline under Catastro buildings above which it is the same
+ * building traced a few meters off, not one the Catastro lacks.
+ */
+const MAX_COVERED_SHARE = 0.15;
+
+/** Share of an outline's grid points that fall inside some Catastro building. */
+const coveredShare = (ring: LatLon[], catastro: CatastroBuilding[], cells: Map<string, number[]>): number => {
+  let minLat = Infinity;
+  let minLon = Infinity;
+  let maxLat = -Infinity;
+  let maxLon = -Infinity;
+  for (const [lat, lon] of ring) {
+    minLat = Math.min(minLat, lat);
+    maxLat = Math.max(maxLat, lat);
+    minLon = Math.min(minLon, lon);
+    maxLon = Math.max(maxLon, lon);
+  }
+  let inside = 0;
+  let covered = 0;
+  for (let i = 0; i < COVER_GRID; i += 1) {
+    for (let j = 0; j < COVER_GRID; j += 1) {
+      const lat = minLat + ((i + 0.5) / COVER_GRID) * (maxLat - minLat);
+      const lon = minLon + ((j + 0.5) / COVER_GRID) * (maxLon - minLon);
+      if (!insideRing(lat, lon, ring)) continue;
+      inside += 1;
+      const candidates = cells.get(`${Math.floor(lat / CELL)},${Math.floor(lon / CELL)}`) ?? [];
+      if (candidates.some((index) => insideRing(lat, lon, catastro[index].rings[0]))) covered += 1;
+    }
+  }
+  return inside > 0 ? covered / inside : 0;
+};
+
+/**
+ * What OSM knows that the Catastro does not: names, public services, and the
+ * buildings the Catastro leaves out of its open data (big plants filed as
+ * special properties, like Sniace or Solvay in Torrelavega; supermarkets, sheds
+ * and new builds it does not have yet).
+ * Each OSM building with a name or a service passes them to the Catastro
+ * building that holds most of it; OSM's own shapes are then dropped, so
+ * nothing is drawn twice. An OSM building with no Catastro building under it
+ * keeps its OSM shape: a public service always (the census must not lose it),
+ * anything else when the Catastro covers less than MAX_COVERED_SHARE of it.
+ * Kept buildings have no official homes, so no residents.
+ * @returns how many OSM buildings found their Catastro building, and the OSM shapes to keep
  */
 export const mergeOsmDetails = (
   catastro: CatastroBuilding[],
   osm: FeatureBuilding[],
-): { matched: number; lost: number; services: FeatureBuilding[] } => {
+): { matched: number; lost: number; services: FeatureBuilding[]; extras: FeatureBuilding[] } => {
   const cells = new Map<string, number[]>();
   catastro.forEach((building, index) => {
     let minLat = Infinity;
@@ -328,14 +367,16 @@ export const mergeOsmDetails = (
   let matched = 0;
   let lost = 0;
   const services: FeatureBuilding[] = [];
+  const extras: FeatureBuilding[] = [];
   for (const building of osm) {
-    if (!building.name && !building.facility) continue;
     const target = coveringBuilding(building.rings[0], catastro, cells);
     if (!target) {
       if (building.facility) services.push(building);
-      else lost += 1;
+      else if (coveredShare(building.rings[0], catastro, cells) < MAX_COVERED_SHARE) extras.push(building);
+      else if (building.name) lost += 1;
       continue;
     }
+    if (!building.name && !building.facility) continue;
     matched += 1;
     target.name ??= building.name;
     if (building.facility && !target.facility) {
@@ -344,5 +385,5 @@ export const mergeOsmDetails = (
       if (target.dwellings === 0) target.kind = 'civic';
     }
   }
-  return { matched, lost, services };
+  return { matched, lost, services, extras };
 };

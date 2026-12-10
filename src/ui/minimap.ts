@@ -5,8 +5,9 @@
  * coloured by its use, and the patch of ground the camera shows. North is up,
  * whatever the camera's yaw. Clicking or dragging on it moves the camera there.
  *
- * The map itself never changes, so it is drawn once to an offscreen canvas;
- * a redraw only copies it and outlines the view.
+ * The map itself only changes with the map layer, so it is drawn to an
+ * offscreen canvas; a redraw copies it, adds the town hall's works and
+ * outlines the view. With the coverage layer on, buildings take its colours.
  */
 
 import { MINIMAP } from '../config/game.config.ts';
@@ -16,6 +17,7 @@ const VOID_COLOR = '#14171a';
 const LAND_COLOR = '#2a2f2b';
 const EDGE_COLOR = '#f2c14e';
 const VIEW_COLOR = 'rgba(240, 236, 224, 0.9)';
+const WORKS_COLOR = '#e08a3c';
 const KIND_COLORS: Record<string, string> = {
   residential: '#b9ad92',
   commercial: '#7fa3c4',
@@ -50,14 +52,12 @@ export const createMinimap = (canvas: HTMLCanvasElement, municipality: Municipal
   const toScreenY = (z: number): number => offsetY + (z - bounds.minZ) * scale;
   const toWorld = (sx: number, sy: number): [number, number] => [bounds.minX + (sx - offsetX) / scale, bounds.minZ + (sy - offsetY) / scale];
 
-  // ----------------------------------------------------------- the map, once
+  // ------------------------------------------------ the map, once per layer
   const base = document.createElement('canvas');
   base.width = canvas.width;
   base.height = canvas.height;
   const baseContext = base.getContext('2d') as CanvasRenderingContext2D;
   baseContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-  baseContext.fillStyle = VOID_COLOR;
-  baseContext.fillRect(0, 0, size, size);
 
   const tracePath = (): void => {
     baseContext.beginPath();
@@ -67,28 +67,47 @@ export const createMinimap = (canvas: HTMLCanvasElement, municipality: Municipal
       baseContext.closePath();
     }
   };
-  tracePath();
-  baseContext.fillStyle = LAND_COLOR;
-  baseContext.fill('evenodd');
 
-  // Buildings grouped by use: one fill per colour.
   const { buildings, kinds } = municipality;
-  kinds.forEach((kind, kindIndex) => {
-    baseContext.beginPath();
-    for (let i = 0; i < buildings.ids.length; i += 1) {
-      if (buildings.kind[i] !== kindIndex) continue;
-      const side = Math.max(1 / pixelRatio, Math.sqrt(buildings.area[i]) * scale);
-      baseContext.rect(toScreenX(buildings.x[i]) - side / 2, toScreenY(buildings.z[i]) - side / 2, side, side);
-    }
-    baseContext.fillStyle = KIND_COLORS[kind] ?? KIND_COLORS.other;
-    baseContext.fill();
-  });
 
-  tracePath();
-  baseContext.strokeStyle = EDGE_COLOR;
-  baseContext.lineWidth = 1.2;
-  baseContext.lineJoin = 'round';
-  baseContext.stroke();
+  /**
+   * The land and its buildings, one fill per colour.
+   * @param colorOf a building's colour by census index; by default, its use's
+   */
+  const drawBase = (colorOf?: (index: number) => string): void => {
+    baseContext.fillStyle = VOID_COLOR;
+    baseContext.fillRect(0, 0, size, size);
+    tracePath();
+    baseContext.fillStyle = LAND_COLOR;
+    baseContext.fill('evenodd');
+
+    const groups = new Map<string, number[]>();
+    for (let i = 0; i < buildings.ids.length; i += 1) {
+      const color = colorOf ? colorOf(i) : KIND_COLORS[kinds[buildings.kind[i]]] ?? KIND_COLORS.other;
+      const group = groups.get(color);
+      if (group) group.push(i);
+      else groups.set(color, [i]);
+    }
+    for (const [color, indices] of groups) {
+      baseContext.beginPath();
+      for (const i of indices) {
+        const side = Math.max(1 / pixelRatio, Math.sqrt(buildings.area[i]) * scale);
+        baseContext.rect(toScreenX(buildings.x[i]) - side / 2, toScreenY(buildings.z[i]) - side / 2, side, side);
+      }
+      baseContext.fillStyle = color;
+      baseContext.fill();
+    }
+
+    tracePath();
+    baseContext.strokeStyle = EDGE_COLOR;
+    baseContext.lineWidth = 1.2;
+    baseContext.lineJoin = 'round';
+    baseContext.stroke();
+  };
+  drawBase();
+
+  /** The town hall's works: footprints as four corners, and whether they are open. */
+  let works: { corners: [number, number][]; open: boolean }[] = [];
 
   // ------------------------------------------------------------ every redraw
   let sinceRedraw = MINIMAP.REDRAW_INTERVAL;
@@ -104,6 +123,17 @@ export const createMinimap = (canvas: HTMLCanvasElement, municipality: Municipal
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.drawImage(base, 0, 0);
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    for (const site of works) {
+      context.beginPath();
+      context.moveTo(toScreenX(site.corners[0][0]), toScreenY(site.corners[0][1]));
+      for (const [x, z] of site.corners.slice(1)) context.lineTo(toScreenX(x), toScreenY(z));
+      context.closePath();
+      context.fillStyle = site.open ? WORKS_COLOR : 'rgba(224, 138, 60, 0.45)';
+      context.fill();
+      context.strokeStyle = WORKS_COLOR;
+      context.lineWidth = 1;
+      context.stroke();
+    }
     if (view.length < 3) return;
     context.beginPath();
     context.moveTo(toScreenX(view[0].x), toScreenY(view[0].z));
@@ -147,6 +177,16 @@ export const createMinimap = (canvas: HTMLCanvasElement, municipality: Municipal
 
   return {
     update,
+    /** Recolours the buildings (a map layer), or back to their uses with null. */
+    setBuildingColors: (colorOf: ((index: number) => string) | null): void => {
+      drawBase(colorOf ?? undefined);
+      sinceRedraw = MINIMAP.REDRAW_INTERVAL;
+    },
+    /** The town hall's works, drawn over the buildings. */
+    setWorks: (list: { corners: [number, number][]; open: boolean }[]): void => {
+      works = list;
+      sinceRedraw = MINIMAP.REDRAW_INTERVAL;
+    },
     dispose: () => {
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);

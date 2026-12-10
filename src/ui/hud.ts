@@ -47,8 +47,20 @@ export type HudData = {
   lon: number;
 };
 
-/** What the clicked building is to the town hall: its census entry, or nothing if it lies outside. */
-export type FeatureInfo = { meta: BuildingMeta; census: CensusEntry | null; ibi: number | null };
+/**
+ * What the clicked building is to the town hall: its census entry, or nothing
+ * if it lies outside, and the services within reach of a home.
+ */
+export type FeatureInfo = {
+  meta: BuildingMeta;
+  census: CensusEntry | null;
+  ibi: number | null;
+  /** Categories of service near it (src/game/coverage.ts), of how many; null if nobody lives there. */
+  coverage: { near: string[]; total: number } | null;
+};
+
+/** Toolbar buttons that are not finance windows. */
+export type ToolbarAction = 'build' | 'layers' | 'letters';
 
 const LOG_LINES = 4;
 const LOG_SECONDS = 6;
@@ -151,6 +163,9 @@ export const createHud = () => {
     featureResidents: byId('feature-residents'),
     featureIbiRow: byId('feature-ibi-row'),
     featureIbi: byId('feature-ibi'),
+    featureCoverageRow: byId('feature-coverage-row'),
+    featureCoverage: byId('feature-coverage'),
+    featureCovered: byId('feature-covered'),
     featureOutside: byId('feature-outside'),
     featureId: byId('feature-id'),
     featureClose: byId('feature-close'),
@@ -163,6 +178,7 @@ export const createHud = () => {
   let onSpeed: (choice: 'pause' | number) => void = () => {};
   let onFeatureClosed: () => void = () => {};
   let onWindow: (tab: BudgetTab) => void = () => {};
+  let onAction: (action: ToolbarAction) => void = () => {};
   let onReportClosed: () => void = () => {};
   let onRestart: () => void = () => {};
 
@@ -181,9 +197,10 @@ export const createHud = () => {
     nodes.moneyItem.blur();
   });
   nodes.toolbar.addEventListener('click', (event) => {
-    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-window]');
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-window], button[data-action]');
     if (!button) return;
-    onWindow(button.dataset.window as BudgetTab);
+    if (button.dataset.window) onWindow(button.dataset.window as BudgetTab);
+    else onAction(button.dataset.action as ToolbarAction);
     button.blur();
   });
   nodes.reportClose.addEventListener('click', () => {
@@ -229,6 +246,11 @@ export const createHud = () => {
     /** Who opens the finances window from the top bar and the toolbar. */
     onWindow: (handler: (tab: BudgetTab) => void): void => {
       onWindow = handler;
+    },
+
+    /** Who handles the Build and Layers buttons. */
+    onAction: (handler: (action: ToolbarAction) => void): void => {
+      onAction = handler;
     },
 
     /** Called when the building record closes (its button or Esc). */
@@ -345,6 +367,13 @@ export const createHud = () => {
       nodes.featureResidentsRow.hidden = !census || census.residents <= 0;
       nodes.featureIbiRow.hidden = feature.ibi === null;
       nodes.featureIbi.textContent = feature.ibi === null ? '—' : formatMoney(feature.ibi);
+      const coverage = feature.coverage;
+      nodes.featureCoverageRow.hidden = coverage === null;
+      nodes.featureCovered.hidden = coverage === null || coverage.near.length === 0;
+      if (coverage) {
+        nodes.featureCoverage.textContent = `${coverage.near.length} de ${coverage.total}`;
+        nodes.featureCovered.textContent = coverage.near.join(' · ');
+      }
       nodes.featureOutside.hidden = census !== null;
       // Catastro buildings carry their cadastral reference; OSM ones their way or relation.
       nodes.featureId.textContent = meta.id.startsWith('c') ? `Ref. catastral ${meta.id.slice(1)}` : `OSM ${meta.id}`;
