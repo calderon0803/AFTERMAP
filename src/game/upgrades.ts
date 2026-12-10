@@ -14,14 +14,17 @@
  *     in the town's attractiveness, so an ageing stock slowly costs people.
  *   - enlarge a municipal facility (EXPANSIONS): it reaches further, and
  *     costs more upkeep.
+ *   - improve an open-air leisure place (SPOTS): the census's playgrounds,
+ *     pitches, skateparks and parks, or the small ones it builds. Each serves
+ *     its category at its own, shorter radius.
  *
  * Pure functions over the census and the works' state.
  */
 
-import { CONDITION, COVERAGE, EXPANSIONS } from '../config/game.config.ts';
+import { CONDITION, COVERAGE, EXPANSIONS, PARK_SIZES, SPOTS } from '../config/game.config.ts';
 import type { CoverageCategoryId, Site } from './coverage.ts';
-import { typeOf, type Facility, type FacilitiesState, type Improvement } from './facilities.ts';
-import type { MunicipalityData } from '../shared/types.ts';
+import { typeOf, type Facility, type FacilitiesState, type FacilityType, type Improvement } from './facilities.ts';
+import type { CensusSpot, MunicipalityData, SpotKind } from '../shared/types.ts';
 
 export type Condition = 'good' | 'fair' | 'poor';
 export type Expansion = (typeof EXPANSIONS)[number];
@@ -39,6 +42,63 @@ const RADIUS = new Map<string, number>(COVERAGE.CATEGORIES.map((category) => [ca
 
 export const expansionFor = (category: string | null): Expansion | null =>
   EXPANSIONS.find((expansion) => expansion.category === category) ?? null;
+
+/** What enlarging a facility or improving a leisure place costs and gives. */
+export type Upgrade = { name: string; hint: string; cost: number; months: number; upkeep: number; reach: number };
+
+/** The kind of leisure place a buildable facility is (a court, a playground), if it is one. */
+export const spotKindOfType = (type: FacilityType): SpotKind | null => ('spot' in type ? type.spot : null);
+
+/** Radius a facility type serves its category at, before any enlargement; null if it serves none. */
+export const typeRadius = (type: FacilityType): number | null => {
+  const kind = spotKindOfType(type);
+  if (kind) return SPOTS[kind].radius;
+  return type.category ? RADIUS.get(type.category) ?? null : null;
+};
+
+/** The one improvement a built facility admits. */
+export const upgradeForType = (type: FacilityType): Upgrade | null => {
+  const kind = spotKindOfType(type);
+  return kind ? SPOTS[kind].upgrade : expansionFor(type.category);
+};
+
+/** The category a census leisure place covers. */
+export const spotCategory = (spot: CensusSpot): CoverageCategoryId => SPOTS[spot.kind].category;
+
+/** How far a census leisure place serves, before any improvement: a garden square less than a park, a big park more. */
+export const spotRadius = (spot: CensusSpot): number => {
+  if (spot.kind === 'park' && spot.area > 0 && spot.area < PARK_SIZES.SMALL.AREA) return PARK_SIZES.SMALL.RADIUS;
+  if (spot.kind === 'park' && spot.area >= PARK_SIZES.BIG.AREA) return PARK_SIZES.BIG.RADIUS;
+  return SPOTS[spot.kind].radius;
+};
+
+const SPORT_NAMES: Record<string, string> = {
+  soccer: 'fútbol', football: 'fútbol', futsal: 'fútbol sala', basketball: 'baloncesto', multi: 'varios deportes',
+  tennis: 'tenis', padel: 'pádel', handball: 'balonmano', volleyball: 'voleibol', beachvolleyball: 'vóley playa',
+  boules: 'petanca', bowls: 'petanca', table_tennis: 'ping-pong', pelota: 'pelota', badminton: 'bádminton',
+  rugby: 'rugby', rugby_union: 'rugby', field_hockey: 'hockey', athletics: 'atletismo', skittles: 'bolos',
+};
+
+/** Sports of a pitch, in Spanish ("fútbol · baloncesto"); null if OSM does not say. */
+export const sportsOf = (spot: CensusSpot): string | null => {
+  const names = [...new Set((spot.sport ?? '').split(';').filter(Boolean).map((sport) => SPORT_NAMES[sport] ?? sport.replace(/_/g, ' ')))];
+  return names.length > 0 ? names.join(' · ') : null;
+};
+
+/** What a leisure place is, in a few words: "Bolera", "Campo de fútbol", "Pistas deportivas". */
+export const spotLabel = (spot: CensusSpot): string => {
+  if (spot.kind !== 'pitch') return SPOTS[spot.kind].name;
+  const sports = (spot.sport ?? '').split(';').filter(Boolean);
+  const many = (spot.count ?? 1) > 1;
+  if (sports.length === 1 && sports[0] === 'skittles') return many ? 'Boleras' : 'Bolera';
+  if (sports.length === 1 && (sports[0] === 'soccer' || sports[0] === 'football') && spot.area >= 3_000) return many ? 'Campos de fútbol' : 'Campo de fútbol';
+  if (sports.length === 1 && SPORT_NAMES[sports[0]] && sports[0] !== 'multi') return `${many ? 'Pistas' : 'Pista'} de ${SPORT_NAMES[sports[0]]}`;
+  return many ? 'Pistas deportivas' : SPOTS.pitch.name;
+};
+
+/** Works in progress on a leisure place, if any. */
+export const worksOnSpot = (works: FacilitiesState, id: string): Improvement | null =>
+  works.improvements.find((improvement) => improvement.spot === id && improvement.monthsDone < improvement.months) ?? null;
 
 /**
  * Schools OSM tags alike that are not the town hall's: secondary schools and
@@ -104,12 +164,14 @@ export const housingOf = (
  * shorter when a municipal one is run down and longer when enlarged, and the
  * town hall's open facilities.
  * @param withCondition false measures them as before the condition counted (old saves)
+ * @param withSpots false leaves out the census's open-air leisure, as saves before it did
  */
 export const sitesOf = (
   data: MunicipalityData,
   works: FacilitiesState,
   year: number,
   withCondition = true,
+  withSpots = true,
 ): Site[] => {
   const sites: Site[] = [];
   const expanded = new Set(works.expanded);
@@ -125,11 +187,19 @@ export const sitesOf = (
     }
     sites.push({ x: data.buildings.x[index], z: data.buildings.z[index], category, radius });
   }
+  if (withSpots) {
+    const improved = new Set(works.expandedSpots);
+    for (const spot of data.spots ?? []) {
+      const reach = improved.has(spot.id) ? SPOTS[spot.kind].upgrade.reach : 1;
+      sites.push({ x: spot.x, z: spot.z, category: spotCategory(spot), radius: spotRadius(spot) * reach });
+    }
+  }
   for (const facility of works.list) {
     const type = typeOf(facility);
-    if (!type.category || facility.monthsDone < type.months) continue;
-    const reach = facility.expanded ? (expansionFor(type.category)?.reach ?? 1) : 1;
-    sites.push({ x: facility.x, z: facility.z, category: type.category, radius: (RADIUS.get(type.category) as number) * reach });
+    const radius = typeRadius(type);
+    if (!type.category || radius === null || facility.monthsDone < type.months) continue;
+    const reach = facility.expanded ? (upgradeForType(type)?.reach ?? 1) : 1;
+    sites.push({ x: facility.x, z: facility.z, category: type.category, radius: radius * reach });
   }
   return sites;
 };

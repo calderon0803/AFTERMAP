@@ -385,6 +385,9 @@ export const FACILITIES = [
   { id: 'library', name: 'Biblioteca', icon: 'library', category: 'culture', size: [28, 20], levels: 2, shape: 'building', cost: 1_400_000, months: 10, upkeep: 110_000, color: 0xc49a7a, hint: 'Préstamo, estudio y actividades culturales.' },
   { id: 'civic_centre', name: 'Centro cívico', icon: 'civic', category: 'culture', size: [30, 22], levels: 2, shape: 'building', cost: 1_100_000, months: 10, upkeep: 80_000, color: 0xd6b48a, hint: 'Salas para asociaciones, talleres y vecinos.' },
   { id: 'park', name: 'Parque', icon: 'park', category: 'green', size: [60, 50], levels: 0, shape: 'ground', cost: 450_000, months: 5, upkeep: 35_000, color: 0x6f8f4e, hint: 'Césped, árboles y juegos infantiles.' },
+  { id: 'playground', name: 'Parque infantil', icon: 'playground', category: 'green', spot: 'playground', size: [24, 18], levels: 0, shape: 'ground', cost: 120_000, months: 3, upkeep: 8_000, color: 0xb59a6a, hint: 'Columpios, tobogán y suelo de caucho para los niños del barrio.' },
+  { id: 'court', name: 'Pista polideportiva', icon: 'pitch', category: 'sports', spot: 'pitch', size: [44, 24], levels: 0, shape: 'ground', cost: 220_000, months: 4, upkeep: 10_000, color: 0x9a6a4e, hint: 'Fútbol sala, baloncesto y balonmano al aire libre.' },
+  { id: 'skatepark', name: 'Skatepark', icon: 'skatepark', category: 'sports', spot: 'skatepark', size: [36, 28], levels: 0, shape: 'ground', cost: 300_000, months: 5, upkeep: 8_000, color: 0x9c9a94, hint: 'Rampas y bowl de hormigón: atrae a chavales de todo el pueblo.' },
   { id: 'care_home', name: 'Residencia de mayores', icon: 'care', category: 'care', size: [50, 24], levels: 3, shape: 'building', cost: 6_000_000, months: 20, upkeep: 200_000, color: 0xc9a3a0, hint: 'Plazas para mayores que ya no pueden vivir solos.' },
   { id: 'recycling', name: 'Punto limpio', icon: 'recycling', category: 'recycling', size: [50, 32], levels: 0, shape: 'ground', cost: 600_000, months: 6, upkeep: 70_000, color: 0x7d8a6a, hint: 'Muebles, escombros y residuos que no van al contenedor.' },
   { id: 'parking', name: 'Aparcamiento', icon: 'parking', category: 'parking', size: [50, 36], levels: 0, shape: 'ground', cost: 500_000, months: 5, upkeep: 15_000, color: 0x55585c, hint: 'Plazas en superficie para descongestionar las calles.' },
@@ -455,6 +458,48 @@ export const EXPANSIONS = [
   { category: 'care', name: 'Ampliación: centro de día', hint: 'Atención de día para mayores que siguen en su casa.', cost: 900_000, months: 8, upkeep: 60_000, reach: 1.4 },
   { category: 'green', name: 'Mejora: zona infantil, pista y fuentes', hint: 'Un parque con más usos atrae a familias de más lejos.', cost: 250_000, months: 4, upkeep: 15_000, reach: 1.4 },
 ] as const;
+
+/**
+ * Open-air leisure (src/game/upgrades.ts): the census's playgrounds, pitches,
+ * skateparks, exercise stations, athletics tracks and parks, and the small
+ * ones the town hall builds (FACILITIES with `spot`). Each gives coverage of
+ * its category at its own radius, shorter than a hall's: a court serves its
+ * neighbourhood, a sports centre the town. `upgrade` is what the town hall
+ * can do to one, once: it reaches further and costs more upkeep.
+ */
+export const SPOTS = {
+  playground: {
+    name: 'Parque infantil', icon: 'playground', category: 'green', radius: 300,
+    upgrade: { name: 'Renovar los juegos y poner suelo de caucho', hint: 'Juegos nuevos y seguros: vienen familias de más lejos.', cost: 90_000, months: 3, upkeep: 4_000, reach: 1.4 },
+  },
+  pitch: {
+    name: 'Pista deportiva', icon: 'pitch', category: 'sports', radius: 500,
+    upgrade: { name: 'Cubrir la pista', hint: 'Bajo techo se juega también cuando llueve, que en Cantabria es a menudo.', cost: 450_000, months: 6, upkeep: 10_000, reach: 1.5 },
+  },
+  skatepark: {
+    name: 'Skatepark', icon: 'skatepark', category: 'sports', radius: 800,
+    upgrade: { name: 'Ampliar el skatepark con un bowl', hint: 'Más rampas: vienen de todo el municipio.', cost: 180_000, months: 4, upkeep: 5_000, reach: 1.4 },
+  },
+  fitness: {
+    name: 'Aparatos de gimnasia', icon: 'fitness', category: 'sports', radius: 300,
+    upgrade: { name: 'Circuito completo de aparatos', hint: 'Más aparatos y un recorrido señalizado.', cost: 45_000, months: 2, upkeep: 3_000, reach: 1.5 },
+  },
+  track: {
+    name: 'Pista de atletismo', icon: 'track', category: 'sports', radius: 1200,
+    upgrade: { name: 'Iluminación y gradas', hint: 'Se puede entrenar al salir del trabajo.', cost: 400_000, months: 5, upkeep: 12_000, reach: 1.3 },
+  },
+  park: {
+    name: 'Parque', icon: 'park', category: 'green', radius: 400,
+    upgrade: { name: 'Mejora: zona infantil, pista y fuentes', hint: 'Un parque con más usos atrae a familias de más lejos.', cost: 250_000, months: 4, upkeep: 15_000, reach: 1.4 },
+  },
+} as const;
+
+/**
+ * Census parks by size: a garden square (under SMALL.AREA m²) serves its
+ * street, a big park (over BIG.AREA, a city's main one) draws people from
+ * further than SPOTS.park.radius.
+ */
+export const PARK_SIZES = { SMALL: { AREA: 3_000, RADIUS: 250 }, BIG: { AREA: 50_000, RADIUS: 700 } };
 
 /** Placing works on the map (src/game/placement.ts). */
 export const PLACEMENT = {

@@ -222,14 +222,21 @@ Decisiones tomadas al construirla (detalle en el HANDOFF, sección «Construcci�
   **satisfacción** de un hogar es la parte ponderada de categorías que tiene cerca; la del
   municipio, su media por vecino.
 - **La satisfacción mueve la población**: lo que suba respecto al día de la toma de
-  posesión entra en el atractivo (×4). Un parque en un barrio sin zonas verdes de
-  Torrelavega la sube 1,5 puntos.
-- Las zonas verdes, el reciclaje y el aparcamiento empiezan a cero en todas partes: el
-  censo no los tiene. Es el hueco más obvio que llenar al empezar.
+  posesión entra en el atractivo (×4).
+- El reciclaje y el aparcamiento empiezan a cero en todas partes: el censo no los tiene.
+  Las zonas verdes empezaban igual hasta que el censo incluyó los parques y pistas de OSM
+  (abajo).
 - **Mejoras de edificios** (añadidas después): año de construcción del Catastro,
   rehabilitación de edificios municipales, ayudas a viviendas y ampliaciones. Las
   ampliaciones dicen a cuántos vecinos sin servicio llegarían, porque en una ciudad ya
   cubierta como Torrelavega casi no aportan y en un municipio disperso sí.
+- **Ocio al aire libre** (añadido después): los parques, parques infantiles, pistas,
+  boleras, skateparks, aparatos de gimnasia y pistas de atletismo públicos de OSM entran
+  en el censo con su icono y su ficha. Cubren zonas verdes o deporte a su propio radio
+  (300 m un parque infantil, 500 m una pista, 800 m un skatepark), se mejoran una vez y
+  bloquean las obras. Con ellos, las zonas verdes de Torrelavega pasan de 0 al 87 % de
+  los vecinos y las de Piélagos al 54 %. El alcalde puede construir parques infantiles,
+  pistas polideportivas y skateparks, baratos y al alcance de un pueblo pequeño.
 
 ## 8. Riesgos y preguntas abiertas
 

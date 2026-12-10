@@ -52,6 +52,8 @@ export type Improvement = {
   buildings: number[];
   /** The town hall's facility it enlarges, when it is one of those. */
   facility: number | null;
+  /** The open-air leisure place (CensusSpot id) it improves, when it is one of those. */
+  spot?: string | null;
   /** Where it is, for the camera. */
   x: number;
   z: number;
@@ -81,6 +83,10 @@ export type FacilitiesState = {
   housingStart: number | null;
   /** Whether satisfactionStart already counts run-down facilities (saves before it did not). */
   conditionAware: boolean;
+  /** Open-air leisure places (CensusSpot ids) improved. */
+  expandedSpots: string[];
+  /** Whether satisfactionStart already counts the census's open-air leisure (saves before it did not). */
+  spotsAware: boolean;
 };
 
 const TYPES = new Map<string, FacilityType>(FACILITIES.map((type) => [type.id, type]));
@@ -165,6 +171,8 @@ export const createFacilitiesState = (): FacilitiesState => ({
   expanded: [],
   housingStart: null,
   conditionAware: true,
+  expandedSpots: [],
+  spotsAware: true,
 });
 
 const KINDS = new Set<ImprovementKind>(['rehab', 'grant', 'expand']);
@@ -204,6 +212,7 @@ export const restoreFacilitiesState = (saved: unknown): FacilitiesState => {
         label: typeof entry.label === 'string' ? entry.label : '',
         buildings: entry.buildings,
         facility,
+        spot: typeof entry.spot === 'string' ? entry.spot : null,
         x: finite(entry.x) ? entry.x : 0,
         z: finite(entry.z) ? entry.z : 0,
         cost: Math.max(0, entry.cost),
@@ -222,6 +231,9 @@ export const restoreFacilitiesState = (saved: unknown): FacilitiesState => {
   state.housingStart = finite(data.housingStart) ? data.housingStart : null;
   // A save that already has a start satisfaction measured it without the facilities' condition.
   state.conditionAware = data.conditionAware === true || !finite(data.satisfactionStart);
+  if (Array.isArray(data.expandedSpots)) state.expandedSpots = data.expandedSpots.filter((id): id is string => typeof id === 'string');
+  // Likewise without the playgrounds, pitches and parks of the census.
+  state.spotsAware = data.spotsAware === true || !finite(data.satisfactionStart);
   const highest = Math.max(
     state.list.reduce((most, facility) => Math.max(most, facility.id), 0),
     state.improvements.reduce((most, improvement) => Math.max(most, improvement.id), 0),
@@ -281,6 +293,7 @@ export const advanceMonth = (
     if (improvement.kind === 'expand') {
       const facility = state.list.find((entry) => entry.id === improvement.facility);
       if (facility) facility.expanded = true;
+      else if (improvement.spot) state.expandedSpots.push(improvement.spot);
       else state.expanded.push(...improvement.buildings);
     } else {
       for (const index of improvement.buildings) state.renovated[index] = year;

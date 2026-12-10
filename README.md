@@ -97,8 +97,8 @@ Hoy están las **fases 1 a 3** del diseño ([docs/04-diseno-tycoon.md](docs/04-d
   caja en negativo y el Gobierno de Cantabria **interviene** el ayuntamiento: fin de la
   partida.
 - **Construyes equipamientos** (`B`): colegio, polideportivo, biblioteca, centro cívico,
-  parque, residencia, punto limpio, aparcamiento, vivienda protegida y polígono
-  industrial. Se colocan sobre suelo libre de tu término (ni edificios, ni calles, ni
+  parque, parque infantil, pista polideportiva, skatepark, residencia, punto limpio,
+  aparcamiento, vivienda protegida y polígono industrial. Se colocan sobre suelo libre de tu término (ni edificios, ni calles, ni
   vías del tren, ni agua, ni demasiada pendiente); la silueta se pone verde o roja y dice
   por qué. Las obras duran meses y se pagan mes a mes; luego cuestan su mantenimiento.
 - **Mejoras de edificios**, desde la ficha de cada uno (clic). Cada edificio tiene su año
@@ -115,6 +115,12 @@ Hoy están las **fases 1 a 3** del diseño ([docs/04-diseno-tycoon.md](docs/04-d
     viviendas que envejece hace perder población poco a poco.
   - Los centros de salud, los institutos o los colegios concertados no son del
     ayuntamiento: la ficha lo dice y no ofrece obras.
+- **Parques, parques infantiles, pistas, boleras, skateparks y aparatos de gimnasia** de
+  OpenStreetMap ya cuentan: cada uno tiene su icono en el mapa (clic para ver su ficha) y
+  da zonas verdes o deporte a los vecinos de alrededor, a menos distancia que un
+  polideportivo. Se pueden mejorar una vez: renovar los juegos infantiles, cubrir una
+  pista, ampliar un skatepark, completar un circuito de aparatos... Los que están dentro
+  de un colegio, los privados y las pistas de tenis o pádel de club no cuentan.
 - **Cobertura y satisfacción** (`L`): cada servicio llega a un radio. La capa colorea el
   término según los servicios que cada casa tiene cerca, y la ficha de cada vivienda dice
   cuáles. Si la satisfacción sube, el pueblo atrae vecinos. La última capa colorea los

@@ -203,7 +203,8 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 **Mundo: Cantabria entera.** `npm run world:cantabria` descarga el extracto regional de
 Geofabrik (`data/raw/cantabria-latest.osm.pbf`, 36 MB) y lo lee con un lector PBF propio
 sin dependencias (`tools/lib/pbf-reader.ts`, tres pasadas para no tener en memoria los
-nodos que nadie usa: 4,4 millones leídos en ~3 s). Los **edificios vienen del Catastro**
+nodos que nadie usa: 4,4 millones leídos en ~3 s; de los nodos sueltos solo guarda los
+que pide `keepNode`, como un parque infantil mapeado como punto). Los **edificios vienen del Catastro**
 (ver abajo), más los que solo tiene OSM. Resultado: **181.396 edificios, 82.764 chunks en
 393 regiones, 40 MB**, en ~45 s (la primera vez, más la descarga del Catastro: 103 ZIP, ~75 MB, unos minutos) y
 menos de 1 GB de memoria. Pipeline en
@@ -529,6 +530,36 @@ Cambiar el formato exige subir `SAVE.VERSION`.
     y el informe anual cuenta los edificios municipales que necesitan obras.
   - Capa «Estado de los edificios» (última de `L`): cuadrados del tamaño de cada huella
     sobre la textura de la capa, y el minimapa coloreado igual.
+- **Ocio al aire libre** (`MunicipalityData.spots`, `SPOTS` y `PARK_SIZES` en la
+  configuración). El pipeline lee de OSM `leisure` = playground, pitch, skatepark,
+  fitness_station, track (atletismo) y park, en vías, relaciones y nodos sueltos
+  (`leisureKindOf`), más los recintos de colegios (`amenity` = school, kindergarten,
+  college sin `building`). `publicSpots` (`tools/lib/census.ts`) los pasa a metros y
+  quita los privados (`access` = private, customers, members...), los que están dentro
+  de un colegio, los de deportes que no son municipales (hípica, tiro, toros...) y las
+  pistas solo de tenis o pádel sin `access=yes` (casi siempre de club o urbanización).
+  Junta los de un tipo que están cerca (pistas a menos de 40 m, aparatos de un circuito
+  a 80 m, un parque infantil mapeado dos veces). Cantabria: 3.370 leídos, 2.164
+  públicos; Torrelavega tiene 48 parques, 43 pistas, 44 parques infantiles y 2
+  skateparks.
+  - Cubren su categoría (`spotCategory`) a su radio (`spotRadius`): 300 m un parque
+    infantil o aparatos, 500 m una pista, 800 m un skatepark, 1,2 km una pista de
+    atletismo, 400 m un parque (250 m uno de menos de 3.000 m², 700 m uno de más de
+    5 ha). Con ellos, las zonas verdes de Torrelavega pasan de 0 al 87 % y su satisfacción
+    de 0,71 a 0,82.
+  - Iconos: `src/world/spot-markers.ts`, un sprite por sitio de 26 px en pantalla,
+    ocultos con la vista más ancha de 1,6 km. Se pican antes que los edificios; la ficha
+    es el mismo panel (`hud.showSpot`).
+  - Mejora, una por sitio (`SPOTS.*.upgrade`): una `Improvement` de tipo `expand` con
+    `spot`; al terminar su id entra en `expandedSpots` y el radio se multiplica por
+    `reach`.
+  - Las pistas y parques infantiles con contorno se dibujan como áreas `pitch` y
+    `playground` y son `LEISURE` en el mapa de ocupación: las obras no pueden pisarlas.
+  - Se construyen tres nuevos (`FACILITIES` con `spot`): parque infantil, pista
+    polideportiva y skatepark, con el radio y la mejora de su tipo de sitio
+    (`typeRadius`, `upgradeForType`).
+  - Partidas anteriores: si no tienen `spotsAware`, al cargar `satisfactionStart` suma lo
+    que los sitios añaden a la cobertura, así que cargar no cambia nada.
 - **3D** (`src/world/facility-meshes.ts`). Cada obra es un grupo de cajas sobre una
   plataforma nivelada; se reconstruye solo cuando cambian sus meses. En obras, tierra o un
   bloque de hormigón que crece dentro de un andamio naranja. La silueta de colocación y

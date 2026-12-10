@@ -11,6 +11,7 @@ import { COVERAGE, FACILITIES, PLACEMENT } from '../config/game.config.ts';
 import { isOpen, typeOf } from '../game/facilities.ts';
 import type { Facility, FacilityType, FacilityTypeId } from '../game/facilities.ts';
 import type { CoverageCategoryId } from '../game/coverage.ts';
+import { typeRadius } from '../game/upgrades.ts';
 import { RAMP_CSS } from '../world/coverage-layer.ts';
 import { escapeHtml, formatMoney, formatNumber } from './format.ts';
 import { hydrateIcons } from './icons.ts';
@@ -22,10 +23,9 @@ const byId = (id: string): HTMLElement => {
 };
 
 const CATEGORY_NAMES = new Map<string, string>(COVERAGE.CATEGORIES.map((category) => [category.id, category.name]));
-const CATEGORY_RADII = new Map<string, number>(COVERAGE.CATEGORIES.map((category) => [category.id, category.radius]));
 
 export const categoryName = (id: string): string => CATEGORY_NAMES.get(id) ?? id;
-export const radiusOf = (type: FacilityType): number | null => (type.category ? CATEGORY_RADII.get(type.category) ?? null : null);
+export const radiusOf = (type: FacilityType): number | null => typeRadius(type);
 
 const distance = (meters: number): string => (meters >= 1000 ? `${formatNumber(meters / 1000, 1)} km` : `${formatNumber(meters)} m`);
 

@@ -150,6 +150,23 @@ export const createFacilityMeshes = (scene: THREE.Scene, heightAt: GroundSampler
         if (random() < 0.4) continue;
         box(group, 1.8, 1.4, 4.2, -width / 2 + 4 + i * 5.2, top, (random() < 0.5 ? -1 : 1) * (depth / 4), [0x8c3b35, 0x3d5a80, 0xd8d4c8, 0x2e2e2e][Math.floor(random() * 4)]);
       }
+    } else if (type.id === 'playground') {
+      // A slide, swings and a sandpit on rubber flooring.
+      box(group, 2, 2.2, 5, -width / 4, top, 0, 0xc0503a);
+      box(group, 6, 0.25, 0.25, width / 6, top + 2.6, -depth / 4, 0x4a5a6a);
+      for (const side of [-1, 1]) box(group, 0.25, 2.6, 0.25, width / 6 + side * 3, top, -depth / 4, 0x4a5a6a);
+      box(group, 5, 0.3, 4, width / 5, top, depth / 4, 0xd9c48a);
+    } else if (type.id === 'court') {
+      // White lines and two baskets.
+      box(group, width - 4, 0.04, 0.2, 0, top, -depth / 2 + 2, 0xe8e4da);
+      box(group, width - 4, 0.04, 0.2, 0, top, depth / 2 - 2, 0xe8e4da);
+      box(group, 0.2, 0.04, depth - 4, 0, top, 0, 0xe8e4da);
+      for (const side of [-1, 1]) box(group, 0.3, 3, 1.2, side * (width / 2 - 2.5), top, 0, 0x4a5a6a);
+    } else if (type.id === 'skatepark') {
+      // Ramps and a bowl's rim.
+      box(group, 8, 1.6, 6, -width / 3, top, 0, 0xb4b1a8);
+      box(group, 6, 1, 4, width / 4, top, -depth / 4, 0xb4b1a8);
+      box(group, 10, 0.6, 1, width / 6, top, depth / 4, 0x8e8b84);
     } else if (type.id === 'recycling') {
       box(group, width * 0.35, 5, depth * 0.4, -width * 0.25, top, -depth * 0.2, SHED_COLOR);
       for (let i = 0; i < 4; i += 1) box(group, 5, 2, 2.4, width * 0.15 + (i % 2) * 7, top, -depth * 0.2 + Math.floor(i / 2) * 5, [0x3d7a4f, 0x3d5a80, 0xc9a43a, 0x6b6b6b][i]);

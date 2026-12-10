@@ -220,7 +220,16 @@ export type OsmExtract = {
 /**
  * @param path .osm.pbf file
  */
-export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = () => {} }: { keepWay: (tags: Record<string, string>) => boolean, keepRelation: (tags: Record<string, string>) => boolean, log?: (message: string) => void }): Promise<OsmExtract> => {
+export const readOsmPbf = async (
+  path: string,
+  { keepWay, keepRelation, keepNode, log = () => {} }: {
+    keepWay: (tags: Record<string, string>) => boolean,
+    keepRelation: (tags: Record<string, string>) => boolean,
+    /** Tagged nodes to keep as elements of their own (a playground mapped as a point). */
+    keepNode?: (tags: Record<string, string>) => boolean,
+    log?: (message: string) => void,
+  },
+): Promise<OsmExtract> => {
   const file = new Uint8Array(await readFile(path));
   const blobs = dataBlobs(file);
   log(`${blobs.length} bloques de datos`);
@@ -330,6 +339,7 @@ export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = ()
     return -1;
   };
   let totalNodes = 0;
+  const taggedNodes: OsmElement[] = [];
   eachBlock((block) => {
     const scale = 1e-9;
     const toLat = (raw: number): number => (block.latOffset + block.granularity * raw) * scale;
@@ -347,41 +357,65 @@ export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = ()
         let ids: number[] = [];
         let lats: number[] = [];
         let lons: number[] = [];
+        let keysVals: number[] = [];
         fields(r, (f, _w, c) => {
           if (f === 1) ids = packed(c, sint);
           else if (f === 8) lats = packed(c, sint);
           else if (f === 9) lons = packed(c, sint);
+          else if (f === 10 && keepNode) keysVals = packed(c);
           else return false;
           return true;
         });
         let id = 0;
         let lat = 0;
         let lon = 0;
+        // keys_vals: each node's key and value string indices, ended by a 0.
+        let cursor = 0;
         for (let i = 0; i < ids.length; i += 1) {
           id += ids[i];
           lat += lats[i];
           lon += lons[i];
           record(id, toLat(lat), toLon(lon));
+          if (keysVals.length === 0) continue;
+          const keys: number[] = [];
+          const values: number[] = [];
+          while (cursor < keysVals.length && keysVals[cursor] !== 0) {
+            keys.push(keysVals[cursor]);
+            values.push(keysVals[cursor + 1]);
+            cursor += 2;
+          }
+          cursor += 1;
+          if (keys.length === 0) continue;
+          const tags = tagsOf(block.strings, keys, values);
+          if (keepNode?.(tags)) taggedNodes.push({ type: 'node', id, tags, lat: toLat(lat), lon: toLon(lon) });
         }
       } else if (field === 1) {
         let id = 0;
         let lat = 0;
         let lon = 0;
+        let keys: number[] = [];
+        let values: number[] = [];
         fields(r, (f, _w, c) => {
           if (f === 1) id = sint(c);
+          else if (f === 2 && keepNode) keys = packed(c);
+          else if (f === 3 && keepNode) values = packed(c);
           else if (f === 8) lat = sint(c);
           else if (f === 9) lon = sint(c);
           else return false;
           return true;
         });
         record(id, toLat(lat), toLon(lon));
+        if (keys.length > 0) {
+          const tags = tagsOf(block.strings, keys, values);
+          if (keepNode?.(tags)) taggedNodes.push({ type: 'node', id, tags, lat: toLat(lat), lon: toLon(lon) });
+        }
       }
     });
   });
 
   let missingNodes = 0;
   for (let i = 0; i < nodeLat.length; i += 1) if (Number.isNaN(nodeLat[i])) missingNodes += 1;
-  log(`${totalNodes} nodos leídos, ${missingNodes} referenciados fuera del extracto`);
+  log(`${totalNodes} nodos leídos, ${missingNodes} referenciados fuera del extracto${keepNode ? `, ${taggedNodes.length} nodos sueltos útiles` : ''}`);
 
   /** Overpass `out geom` geometry: missing nodes become null, as Overpass does. */
   const geometryOf = (refs: number[]): ({ lat: number; lon: number } | null)[] =>
@@ -412,6 +446,7 @@ export const readOsmPbf = async (path: string, { keepWay, keepRelation, log = ()
         if (way.wanted) yield { type: 'way', id, tags: way.tags, geometry: geometryOf(way.refs) };
       }
       for (const relation of relations.values()) yield relationElement(relation);
+      yield* taggedNodes;
     },
 
     relationsWhere: (predicate) =>

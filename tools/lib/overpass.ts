@@ -22,6 +22,8 @@ export const buildQuery = (bbox: { south: number, west: number, north: number, e
   way["waterway"="riverbank"](${box});
   way["leisure"~"^(park|garden)$"](${box});
   relation["leisure"~"^(park|garden)$"]["type"="multipolygon"](${box});
+  nwr["leisure"~"^(playground|pitch|skatepark|fitness_station|outdoor_fitness|track)$"](${box});
+  way["amenity"~"^(school|kindergarten|college)$"](${box});
   way["landuse"~"^(grass|forest|reservoir)$"](${box});
   relation["landuse"~"^(grass|forest|reservoir)$"]["type"="multipolygon"](${box});
   way["amenity"="parking"](${box});

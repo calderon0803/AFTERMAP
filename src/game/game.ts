@@ -16,7 +16,7 @@
 
 import * as THREE from 'three';
 
-import { CENSUS, CONDITION, COVERAGE, PLACEMENT, SAVE, TIME, WORLD_PATH } from '../config/game.config.ts';
+import { CENSUS, CONDITION, COVERAGE, PLACEMENT, SAVE, SPOTS, TIME, WORLD_PATH } from '../config/game.config.ts';
 import { createIsoCamera } from '../engine/iso-camera.ts';
 import { createInput } from '../engine/input.ts';
 import { createLoop } from '../engine/loop.ts';
@@ -26,6 +26,7 @@ import { createChunkManager } from '../world/chunk-manager.ts';
 import { createTerritoryMask } from '../world/territory-mask.ts';
 import { createCoverageLayer, rampCss } from '../world/coverage-layer.ts';
 import { createFacilityMeshes } from '../world/facility-meshes.ts';
+import { createSpotMarkers } from '../world/spot-markers.ts';
 import { createBuildWindow, createLayerLegend, createPlacementBar, createWorksCard, radiusOf } from '../ui/works.ts';
 import { CATEGORY_IDS, computeCoverage, satisfactionOf } from './coverage.ts';
 import type { CoverageCategoryId, CoverageResult, Site } from './coverage.ts';
@@ -61,7 +62,13 @@ import {
   isMunicipal,
   rehabOf,
   sitesOf,
+  sportsOf,
+  spotCategory,
+  spotLabel,
+  spotRadius,
+  upgradeForType,
   worksOn,
+  worksOnSpot,
 } from './upgrades.ts';
 import { createMinimap } from '../ui/minimap.ts';
 import { createBudgetWindow, reportHtml } from '../ui/budget.ts';
@@ -72,7 +79,7 @@ import { createCalendar } from './calendar.ts';
 import { SERVICE_LABELS, createTreasury, debtOf, ibiOf, restoreEconomyState, sumOf, townProfile } from './economy.ts';
 import { createMunicipality, FACILITY_LABELS, loadMunicipality, type CensusEntry } from './municipality.ts';
 import { createSaveSlot } from './save.ts';
-import type { FeatureInfo, Hud } from '../ui/hud.ts';
+import type { FeatureInfo, Hud, SpotRecord } from '../ui/hud.ts';
 import type { BuildingMeta, Municipality, WorldManifest } from '../shared/types.ts';
 import type { Mayor, SaveData } from './save.ts';
 import type { FacilityEffects, Ledger } from './economy.ts';
@@ -169,6 +176,12 @@ export const createGame = async ({
     works.satisfactionStart += coverage.satisfaction - before.satisfaction;
   }
   works.conditionAware = true;
+  if (!works.spotsAware && works.satisfactionStart !== null) {
+    // Likewise for the playgrounds, pitches and parks the census gained.
+    const before = computeCoverage(municipality.data, municipality.residentsAt, sitesOf(municipality.data, works, yearNow(), true, false));
+    works.satisfactionStart += coverage.satisfaction - before.satisfaction;
+  }
+  works.spotsAware = true;
   works.satisfactionStart ??= coverage.satisfaction;
   const housingNow = (): number => housingOf(municipality.data, works, municipality.residentsAt, yearNow());
   let housing = housingNow();
@@ -211,6 +224,15 @@ export const createGame = async ({
   const minimap = createMinimap(document.getElementById('minimap') as HTMLCanvasElement, municipality.data, (x, z) => camera.lookAt(x, z));
   const facilityMeshes = createFacilityMeshes(scene, chunkManager.heightAt);
   const coverageLayer = createCoverageLayer(territory, municipality.boundary);
+  // The census's playgrounds, pitches and parks, each an icon on the map.
+  const spots = municipality.data.spots ?? [];
+  const spotMarkers = createSpotMarkers(scene, chunkManager.heightAt);
+  spotMarkers.set(spots.map((spot) => ({
+    x: spot.x,
+    z: spot.z,
+    icon: SPOTS[spot.kind].icon,
+    color: spotCategory(spot) === 'green' ? '#9cc46f' : '#e3a15f',
+  })));
 
   const say = (text: string, tone: 'info' | 'good' | 'bad' = 'info'): void => hud.pushEvent(text, tone);
 
@@ -253,6 +275,8 @@ export const createGame = async ({
   let selected: BuildingMeta | null = null;
   /** The town hall's facility whose record is open, if any. */
   let selectedFacility: number | null = null;
+  /** The leisure place (index in the census's spots) whose record is open, if any. */
+  let selectedSpot: number | null = null;
 
   /** Names of the categories a census building has near, from its coverage bits. */
   const nearOf = (bits: number): string[] =>
@@ -361,6 +385,10 @@ export const createGame = async ({
 
   /** Starts an improvement offered in the open record. */
   const startUpgrade = (action: string): void => {
+    if (selectedSpot !== null) {
+      if (action === 'spot-upgrade') startSpotUpgrade(selectedSpot);
+      return;
+    }
     const census = selected ? municipality.building(selected.id) : null;
     if (!census || worksOn(works, census.index)) return;
     const { data } = municipality;
@@ -428,7 +456,8 @@ export const createGame = async ({
   const select = (meta: BuildingMeta | null): void => {
     if (meta) worksCard.hide();
     selected = meta;
-    marker.visible = meta !== null || selectedFacility !== null;
+    if (meta) selectedSpot = null;
+    marker.visible = meta !== null || selectedFacility !== null || selectedSpot !== null;
     const census = meta ? municipality.building(meta.id) : null;
     // Public buildings are exempt from IBI.
     const ibi = census && !census.facility ? ibiOf(treasury.state(), census.kind, census.floorArea, census.residents) : null;
@@ -438,8 +467,72 @@ export const createGame = async ({
   };
   hud.onFeatureClosed(() => {
     selected = null;
+    selectedSpot = null;
     marker.visible = selectedFacility !== null;
   });
+
+  // ------------------------------------------------------------ leisure places
+  const distanceText = (meters: number): string => (meters >= 1000 ? `${formatNumber(meters / 1000, 1)} km` : `${formatNumber(meters)} m`);
+
+  /** The record of a leisure place: what it is, how far it serves, and its improvement. */
+  const spotRecord = (index: number): SpotRecord => {
+    const spot = spots[index];
+    const { upgrade } = SPOTS[spot.kind];
+    const improved = works.expandedSpots.includes(spot.id);
+    const radius = spotRadius(spot) * (improved ? upgrade.reach : 1);
+    const category = spotCategory(spot);
+    const categoryName = COVERAGE.CATEGORIES.find((entry) => entry.id === category)?.name.toLowerCase() ?? category;
+    const busy = worksOnSpot(works, spot.id);
+    const actions: SpotRecord['actions'] = [];
+    if (!busy && !improved) {
+      const gain = uncoveredNear(spot.x, spot.z, spotRadius(spot) * upgrade.reach, category);
+      actions.push({
+        id: 'spot-upgrade',
+        label: upgrade.name,
+        detail: `${formatMoney(upgrade.cost)} · ${upgrade.months} meses · +${formatMoney(upgrade.upkeep)}/año de mantenimiento · ${reachText(gain, 'llegaría a')}`,
+        blocked: blockedBy(upgrade.cost),
+      });
+    }
+    return {
+      title: spot.name ?? spotLabel(spot),
+      use: spotLabel(spot),
+      icon: SPOTS[spot.kind].icon,
+      sports: spot.kind === 'pitch' ? sportsOf(spot) : null,
+      area: spot.area,
+      count: spot.count ?? 1,
+      reach: `${distanceText(radius)} · ≈ ${formatNumber(residentsNear(spot.x, spot.z, radius))} vecinos`,
+      serves: `Público y municipal: da ${categoryName} a los vecinos de alrededor.${improved ? ` Mejorado: ${upgrade.name.toLowerCase()}.` : ''}`,
+      id: spot.id,
+      works: busy ? { label: busy.label, monthsDone: busy.monthsDone, months: busy.months } : null,
+      owner: null,
+      actions,
+    };
+  };
+
+  const selectSpot = (index: number): void => {
+    if (!spots[index]) return;
+    worksCard.hide();
+    select(null);
+    selectedFacility = null;
+    selectedSpot = index;
+    marker.visible = true;
+    hud.showSpot(spotRecord(index));
+  };
+
+  const startSpotUpgrade = (index: number): void => {
+    const spot = spots[index];
+    if (!spot || worksOnSpot(works, spot.id) || works.expandedSpots.includes(spot.id)) return;
+    const { upgrade } = SPOTS[spot.kind];
+    if (blockedBy(upgrade.cost)) return;
+    const started = startImprovement(works, {
+      kind: 'expand', label: `${upgrade.name} (${spot.name ?? spotLabel(spot)})`, buildings: [], facility: null, spot: spot.id,
+      x: spot.x, z: spot.z, cost: upgrade.cost, months: upgrade.months, upkeep: upgrade.upkeep, saving: 0,
+    });
+    say(`Empiezan las obras: ${started.label}`, 'good');
+    worksChanged();
+    selectSpot(index);
+    saveNow();
+  };
 
   /** Residents of the homes within a facility's reach. */
   const residentsNear = (x: number, z: number, radius: number): number => {
@@ -455,9 +548,9 @@ export const createGame = async ({
     const facility = works.list.find((entry) => entry.id === id);
     if (!facility) return;
     const type = typeOf(facility);
-    const reach = facility.expanded ? (expansionFor(type.category)?.reach ?? 1) : 1;
+    const expansion = upgradeForType(type);
+    const reach = facility.expanded ? (expansion?.reach ?? 1) : 1;
     const radius = radiusOf(type);
-    const expansion = expansionFor(type.category);
     const enlargement = expansionOf(works, facility);
     worksCard.show({
       facility,
@@ -466,7 +559,7 @@ export const createGame = async ({
         ? {
             name: expansion.name,
             detail: `${formatMoney(expansion.cost)} · ${expansion.months} meses · +${formatMoney(expansion.upkeep)}/año de mantenimiento · ${
-              type.category ? reachText(uncoveredNear(facility.x, facility.z, radiusFor(type.category, true), type.category), 'llegaría a') : expansion.hint
+              type.category ? reachText(uncoveredNear(facility.x, facility.z, (radius ?? 0) * expansion.reach, type.category), 'llegaría a') : expansion.hint
             }`,
             progress: enlargement && enlargement.monthsDone < enlargement.months ? { done: enlargement.monthsDone, months: enlargement.months } : null,
             finished: facility.expanded === true,
@@ -511,7 +604,7 @@ export const createGame = async ({
   const worksCard = createWorksCard({
     onExpand: (id) => {
       const facility = works.list.find((entry) => entry.id === id);
-      const expansion = facility ? expansionFor(typeOf(facility).category) : null;
+      const expansion = facility ? upgradeForType(typeOf(facility)) : null;
       if (!facility || !expansion || facility.expanded || expansionOf(works, facility) || blockedBy(expansion.cost)) return;
       const started = startImprovement(works, {
         kind: 'expand', label: `${expansion.name} (${typeOf(facility).name})`, buildings: [], facility: facility.id,
@@ -712,7 +805,11 @@ export const createGame = async ({
     onShowImprovement: (id) => {
       const improvement = works.improvements.find((entry) => entry.id === id);
       if (!improvement) return;
-      if (improvement.facility !== null) {
+      const spot = improvement.spot ? spots.findIndex((entry) => entry.id === improvement.spot) : -1;
+      if (spot >= 0) {
+        camera.lookAt(improvement.x, improvement.z);
+        selectSpot(spot);
+      } else if (improvement.facility !== null) {
         camera.lookAt(improvement.x, improvement.z);
         selectFacility(improvement.facility);
       } else {
@@ -836,6 +933,7 @@ export const createGame = async ({
     worksChanged({ coverageToo: progress.opened.length > 0 || progress.finished.length > 0 });
     // The record shows the works' months and what the money allows.
     if (selected) select(selected);
+    else if (selectedSpot !== null) hud.showSpot(spotRecord(selectedSpot));
     for (const tier of news.tiersCrossed) {
       say(
         tier.up
@@ -888,6 +986,13 @@ export const createGame = async ({
       }
       pointer.set(x, y);
       raycaster.setFromCamera(pointer, camera.camera);
+      // Leisure icons stand over everything else.
+      const [spotHit] = raycaster.intersectObjects(spotMarkers.pickables(), false);
+      const spot = spotHit ? spotMarkers.spotAt(spotHit) : null;
+      if (spot !== null) {
+        selectSpot(spot);
+        return;
+      }
       const [building] = raycaster.intersectObjects(chunkManager.pickables(), false);
       const [site] = raycaster.intersectObjects(facilityMeshes.pickables(), true);
       const facility = site ? facilityMeshes.facilityAt(site) : null;
@@ -1037,6 +1142,12 @@ export const createGame = async ({
       const base = chunkManager.heightAt(x, z) ?? focus.y;
       marker.scale.setScalar(markerScale);
       marker.position.set(x, base + selected.height + bob, z);
+    } else if (selectedSpot !== null) {
+      const spot = spots[selectedSpot];
+      const base = chunkManager.heightAt(spot.x, spot.z) ?? focus.y;
+      marker.scale.setScalar(markerScale);
+      // Over its icon, which stands a meter up and is ICON_PIXELS tall.
+      marker.position.set(spot.x, base + 1 + (26 * camera.getViewSize()) / Math.max(1, canvas.clientHeight) + bob, spot.z);
     } else if (selectedFacility !== null) {
       const facility = works.list.find((entry) => entry.id === selectedFacility);
       const top = facilityMeshes.topOf(selectedFacility);
@@ -1046,6 +1157,7 @@ export const createGame = async ({
       }
     }
 
+    spotMarkers.update(camera.getViewSize(), canvas.clientHeight);
     minimap.update(dt, viewCorners());
     renderer.render(scene, camera.camera);
 
@@ -1079,7 +1191,7 @@ export const createGame = async ({
 
   return {
     /** Handles for the console while developing; nothing in the game uses them. */
-    debug: { gpu, scene, renderer, camera, chunkManager, calendar, municipality, treasury, works, letters, goToBuilding, coverage: () => coverage, skipMonth, manifest, speeds: TIME.SPEEDS },
+    debug: { gpu, scene, renderer, camera, chunkManager, calendar, municipality, treasury, works, letters, goToBuilding, selectSpot, coverage: () => coverage, skipMonth, manifest, speeds: TIME.SPEEDS },
 
     /** Writes the current progress to the browser now. */
     save: saveNow,
@@ -1129,6 +1241,7 @@ export const createGame = async ({
       (marker.material as THREE.Material).dispose();
       territory.texture.dispose();
       facilityMeshes.dispose();
+      spotMarkers.dispose();
       coverageLayer.dispose();
       chunkManager.dispose();
       renderer.dispose();

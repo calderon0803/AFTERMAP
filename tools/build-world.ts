@@ -34,12 +34,12 @@ import { CHUNK_FORMAT_VERSION, encodeChunk } from '../src/shared/chunk-codec.ts'
 import { createProjector } from '../src/shared/projection.ts';
 import { encodeRegionPack, REGION_PACK_VERSION, REGION_SIZE, regionOf } from '../src/shared/region-pack.ts';
 import { buildBoundary, simplifiedBoundary } from './lib/boundary.ts';
-import { buildCensus, summaryOf } from './lib/census.ts';
-import type { BuildingDetails, MunicipalityShape } from './lib/census.ts';
+import { buildCensus, flatRingStats, publicSpots, summaryOf } from './lib/census.ts';
+import type { BuildingDetails, MunicipalityShape, SpotInput } from './lib/census.ts';
 import { createPolygonIndex } from '../src/shared/polygon-index.ts';
 import { loadElevation } from './lib/elevation.ts';
 import { chunkFeatures } from './lib/chunker.ts';
-import { isWantedRelation, isWantedWay, osmToFeatures } from './lib/osm-to-features.ts';
+import { isWantedNode, isWantedRelation, isWantedWay, osmToFeatures } from './lib/osm-to-features.ts';
 import { readOsmPbf } from './lib/pbf-reader.ts';
 import { loadCatastroBuildings, mergeOsmDetails } from './lib/catastro.ts';
 import { generateSyntheticCity } from './lib/synthetic-city.ts';
@@ -305,6 +305,7 @@ const loadFeatures = async (
     const startedAt = Date.now();
     const osm = await readOsmPbf(resolve(PROJECT_ROOT, file), {
       keepWay: isWantedWay,
+      keepNode: isWantedNode,
       keepRelation: (tags) => isWantedRelation(tags) || isBorder(tags) || isMunicipality(tags),
       log: (message) => console.log(`[aftermap] pbf (${((Date.now() - startedAt) / 1000).toFixed(1)} s): ${message}`),
     });
@@ -437,7 +438,20 @@ const main = async () => {
       details.set(building.id, { facility: building.facility ?? null, dwellings: building.dwellings, floorArea: building.floorArea, year: building.year });
     }
   }
-  const censuses = buildCensus(shapes, chunks.values(), details);
+  // Open-air leisure: in meters, the public places only, to their municipality.
+  const flat = (ring: [number, number][]): number[] => ring.flatMap(([lat, lon]) => projector.toWorld(lat, lon));
+  const leisure: SpotInput[] = (features.leisure ?? []).map((place) => {
+    const ring = place.ring ? flat(place.ring) : null;
+    const stats = ring ? flatRingStats(ring) : null;
+    const [x, z] = stats ? [stats.x, stats.z] : projector.toWorld(...(place.point as [number, number]));
+    return { id: place.id, kind: place.kind, sport: place.sport, name: place.name, access: place.access, x, z, area: stats?.area ?? 0, ring };
+  });
+  const { spots, dropped } = publicSpots(leisure, (features.schoolGrounds ?? []).map(flat));
+  console.log(
+    `[aftermap] ocio al aire libre: ${spots.length} sitios públicos de ${leisure.length} ` +
+      `(fuera: ${Object.entries(dropped).map(([why, count]) => `${count} ${why}`).join(', ')})`,
+  );
+  const censuses = buildCensus(shapes, chunks.values(), details, spots);
   const municipalitiesDir = join(outputDir, 'municipalities');
   await mkdir(municipalitiesDir, { recursive: true });
   let censusBytes = 0;

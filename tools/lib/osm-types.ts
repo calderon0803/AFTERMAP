@@ -25,6 +25,9 @@ export type OsmElement = {
   tags?: Tags;
   geometry?: GeomNode[];
   members?: OsmMember[];
+  /** A tagged node's position. */
+  lat?: number;
+  lon?: number;
 };
 
 import type { CatastroConfig } from './catastro.ts';
@@ -55,7 +58,34 @@ export type FeatureRoad = { id: string; kind: string; width: number; path: LatLo
 
 export type FeatureArea = { id: string; kind: string; ring: LatLon[] };
 
-export type Features = { buildings: FeatureBuilding[]; roads: FeatureRoad[]; areas: FeatureArea[] };
+/** Open-air leisure the town hall keeps: playgrounds, pitches, skateparks, parks... */
+export type LeisureKind = 'playground' | 'pitch' | 'skatepark' | 'fitness' | 'track' | 'park';
+
+/**
+ * A leisure place as OSM maps it: an outline, or a single node. Who may use
+ * it (`access`) and whether it lies in a school's grounds are settled when
+ * the census is built, where coordinates are in meters.
+ */
+export type FeatureLeisure = {
+  id: string;
+  kind: LeisureKind;
+  /** OSM's sport tag ("soccer;basketball"), for pitches. */
+  sport: string | null;
+  name: string | null;
+  /** OSM's access tag, or null when it says nothing. */
+  access: string | null;
+  ring: LatLon[] | null;
+  point: LatLon | null;
+};
+
+export type Features = {
+  buildings: FeatureBuilding[];
+  roads: FeatureRoad[];
+  areas: FeatureArea[];
+  leisure?: FeatureLeisure[];
+  /** Outlines of school, college and kindergarten grounds: a pitch inside them is the school's. */
+  schoolGrounds?: LatLon[][];
+};
 
 /** config/*.config.json */
 export type WorldConfig = {
