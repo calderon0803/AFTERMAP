@@ -46,6 +46,8 @@ const buildingSpan = (building: ChunkBuilding, grid: TerrainGrid | null): { base
 const GROUND_Y = 0;
 const WATER_Y = 0.01;
 const AREA_Y = 0.02;
+/** Pitches and playgrounds lie on parks: a little higher, so they do not flicker. */
+const COURT_Y = 0.04;
 const ROAD_Y = 0.03;
 /**
  * Roads of different kinds cross and overlap, each in its own colour: at one
@@ -376,7 +378,8 @@ const buildAreas = (chunk: ChunkData, chunkSize: number, grid: TerrainGrid | nul
   for (const area of chunk.areas) {
     if (area.kind === 'land') continue;
     const color = AREA_COLORS[area.kind] ?? AREA_COLORS.paved;
-    pushDrapedPolygon(sink, area.ring, grid, area.kind === 'water' ? WATER_Y : AREA_Y, color);
+    const y = area.kind === 'water' ? WATER_Y : area.kind === 'pitch' || area.kind === 'playground' ? COURT_Y : AREA_Y;
+    pushDrapedPolygon(sink, area.ring, grid, y, color);
   }
 
   return sink;

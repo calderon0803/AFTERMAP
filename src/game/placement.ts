@@ -8,7 +8,7 @@
  */
 
 import { PLACEMENT } from '../config/game.config.ts';
-import { BUILDING, RAIL, ROAD, WATER } from '../world/occupancy.ts';
+import { BUILDING, LEISURE, RAIL, ROAD, WATER } from '../world/occupancy.ts';
 import { cornersOf, isOnFootprint } from './facilities.ts';
 import type { Facility, FacilityType } from './facilities.ts';
 
@@ -16,7 +16,7 @@ import type { Facility, FacilityType } from './facilities.ts';
 export type PlacementWorld = {
   /** Whether a point is on the municipality's land. */
   contains: (x: number, z: number) => boolean;
-  /** FREE, WATER, BUILDING, ROAD or RAIL; null while the ground there is loading. */
+  /** FREE, WATER, BUILDING, ROAD, RAIL or LEISURE; null while the ground there is loading. */
   occupancyAt: (x: number, z: number) => number | null;
   heightAt: (x: number, z: number) => number | null;
   facilities: readonly Facility[];
@@ -37,6 +37,7 @@ const OCCUPIED: Record<number, string> = {
   [BUILDING]: 'Ahí hay edificios',
   [ROAD]: 'Cruza una calle',
   [RAIL]: 'Cruza la vía del tren',
+  [LEISURE]: 'Ahí hay una pista o un parque infantil',
 };
 
 /** Lowest and highest ground at the corners, the middle of the sides and the centre. */

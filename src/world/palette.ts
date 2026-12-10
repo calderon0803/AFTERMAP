@@ -48,6 +48,9 @@ export const AREA_COLORS: Record<string, Rgb> = {
   green: [0.36, 0.42, 0.28],
   paved: [0.44, 0.43, 0.41],
   ground: [0.46, 0.46, 0.42],
+  // Courts and pitches: a muted clay, so they read apart from parks.
+  pitch: [0.5, 0.38, 0.3],
+  playground: [0.52, 0.46, 0.34],
 };
 
 /**

@@ -16,7 +16,7 @@
  * station canopies, carports), which would otherwise become solid blocks.
  */
 
-import type { FeatureArea, FeatureBuilding, FeatureRoad, Features, GeomNode, LatLon, OsmElement, Tags, WorldConfig } from './osm-types.ts';
+import type { FeatureArea, FeatureBuilding, FeatureLeisure, FeatureRoad, Features, GeomNode, LatLon, LeisureKind, OsmElement, Tags, WorldConfig } from './osm-types.ts';
 import { yearOf } from './catastro.ts';
 
 const BUILDING_KIND_BY_TAG: Tags = {
@@ -311,6 +311,38 @@ const areaKindOf = (tags: Tags): 'water' | 'green' | 'paved' | null => {
 };
 
 /**
+ * Open-air leisure the census keeps, from OSM's leisure tag. Pitches indoors
+ * (inside a sports hall the census already counts) and private gardens are
+ * left out; who may use the rest is settled with the census.
+ */
+export const leisureKindOf = (tags: Tags): LeisureKind | null => {
+  const { leisure } = tags;
+  if (!leisure || tags.indoor === 'yes' || tags.covered === 'yes') return null;
+  if (leisure === 'playground') return 'playground';
+  if (leisure === 'skatepark' || (leisure === 'pitch' && /skateboard/.test(tags.sport ?? ''))) return 'skatepark';
+  if (leisure === 'pitch') return 'pitch';
+  if (leisure === 'fitness_station' || leisure === 'outdoor_fitness') return 'fitness';
+  if (leisure === 'track' && /athletics|running/.test(tags.sport ?? '')) return 'track';
+  if (leisure === 'park') return 'park';
+  return null;
+};
+
+/** Grounds of a school, college or kindergarten (the area around its buildings). */
+const isSchoolGrounds = (tags: Tags): boolean =>
+  !tags.building && (tags.amenity === 'school' || tags.amenity === 'kindergarten' || tags.amenity === 'college');
+
+/** Ground drawn under a pitch or a playground, so the map shows them. */
+const LEISURE_AREA: Partial<Record<LeisureKind, string>> = {
+  pitch: 'pitch',
+  skatepark: 'pitch',
+  track: 'pitch',
+  playground: 'playground',
+};
+
+/** Nodes that are places of their own: a playground or an exercise station mapped as a point. */
+export const isWantedNode = (tags: Tags): boolean => leisureKindOf(tags) !== null;
+
+/**
  * Whether a way can become a building, a road or an area. Mirrors the Overpass
  * query (overpass.js), so a PBF extract and Overpass yield the same features.
  * `building:part` alone is left out, as Overpass leaves it out: the cadastre
@@ -318,13 +350,15 @@ const areaKindOf = (tags: Tags): 'water' | 'green' | 'paved' | null => {
  * outline, and drawing both doubles the triangles and makes them flicker.
  */
 export const isWantedWay = (tags: Tags): boolean =>
-  Boolean(tags.building || tags.highway) || RAILWAYS.has(tags.railway) || areaKindOf(tags) !== null;
+  Boolean(tags.building || tags.highway) || RAILWAYS.has(tags.railway) || areaKindOf(tags) !== null ||
+  leisureKindOf(tags) !== null || isSchoolGrounds(tags);
 
 /**
  * Multipolygon relations that can become buildings or areas.
  */
 export const isWantedRelation = (tags: Tags): boolean =>
-  tags.type === 'multipolygon' && (Boolean(tags.building) || areaKindOf(tags) !== null);
+  tags.type === 'multipolygon' &&
+  (Boolean(tags.building) || areaKindOf(tags) !== null || leisureKindOf(tags) !== null || isSchoolGrounds(tags));
 
 /**
  * Converts an Overpass JSON payload into intermediate features.
@@ -335,6 +369,8 @@ export const osmToFeatures = (osmJson: { elements: Iterable<OsmElement> }, confi
   const buildings: FeatureBuilding[] = [];
   const roads: FeatureRoad[] = [];
   const areas: FeatureArea[] = [];
+  const leisure: FeatureLeisure[] = [];
+  const schoolGrounds: LatLon[][] = [];
 
   for (const element of osmJson.elements ?? []) {
     const tags: Tags = element.tags ?? {};
@@ -344,6 +380,30 @@ export const osmToFeatures = (osmJson: { elements: Iterable<OsmElement> }, confi
     const idOf = (index: number): string => (index === 0 ? baseId : `${baseId}-${index}`);
 
     if (isBelowStreet(tags)) continue;
+
+    if (element.type === 'node') {
+      const kind = leisureKindOf(tags);
+      if (kind && Number.isFinite(element.lat) && Number.isFinite(element.lon)) {
+        leisure.push({ id: baseId, kind, sport: tags.sport ?? null, name: tags.name ?? null, access: tags.access ?? null, ring: null, point: [element.lat as number, element.lon as number] });
+      }
+      continue;
+    }
+
+    if (!tags.building && isSchoolGrounds(tags)) {
+      for (const [ring] of polygonsOf(element)) schoolGrounds.push(ring);
+      continue;
+    }
+
+    const leisureKind = tags.building || tags['building:part'] ? null : leisureKindOf(tags);
+    if (leisureKind) {
+      polygonsOf(element).forEach(([ring], index) => {
+        leisure.push({ id: idOf(index), kind: leisureKind, sport: tags.sport ?? null, name: tags.name ?? null, access: tags.access ?? null, ring, point: null });
+        const drawn = LEISURE_AREA[leisureKind];
+        if (drawn) areas.push({ id: idOf(index), kind: drawn, ring });
+      });
+      // A park is also green ground, drawn below.
+      if (leisureKind !== 'park') continue;
+    }
 
     if (tags.building || tags['building:part']) {
       if (SKIPPED_BUILDINGS.has(tags.building)) continue;
@@ -390,5 +450,5 @@ export const osmToFeatures = (osmJson: { elements: Iterable<OsmElement> }, confi
     }
   }
 
-  return { buildings, roads, areas };
+  return { buildings, roads, areas, leisure, schoolGrounds };
 };

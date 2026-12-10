@@ -12,7 +12,7 @@ export type FlatRing = number[];
 export type BuildingKind = 'residential' | 'commercial' | 'industrial' | 'agricultural' | 'civic' | 'other';
 export type RoadKind = 'motorway' | 'primary' | 'secondary' | 'tertiary' | 'residential' | 'service' | 'footway' | 'rail';
 /** 'land' is the ground of a chunk the world's border crosses, cut to the land. */
-export type AreaKind = 'water' | 'green' | 'paved' | 'land';
+export type AreaKind = 'water' | 'green' | 'paved' | 'land' | 'pitch' | 'playground';
 
 export type ChunkBuilding = {
   /** OSM id ("w123", "r456-1"): the municipal census finds the building by it. */
@@ -150,6 +150,32 @@ export type MunicipalityData = Municipality & {
   boundary: WorldBoundary;
   kinds: string[];
   buildings: CensusBuildings;
+  /** Public open-air leisure: playgrounds, pitches, skateparks, parks (tools/lib/census.ts). */
+  spots?: CensusSpot[];
+};
+
+/** Kinds of open-air leisure place. */
+export type SpotKind = 'playground' | 'pitch' | 'skatepark' | 'fitness' | 'track' | 'park';
+
+/**
+ * A public open-air leisure place of the census: what OSM maps, without the
+ * private ones and those in a school's grounds, and neighbouring pitches or
+ * exercise stations of one place merged into one.
+ */
+export type CensusSpot = {
+  /** OSM id of its first element ("w123", "n456"). */
+  id: string;
+  kind: SpotKind;
+  /** Centre, world meters. */
+  x: number;
+  z: number;
+  /** m²; 0 for a place mapped as a point. */
+  area: number;
+  name?: string;
+  /** OSM sports of a pitch, ";"-separated. */
+  sport?: string;
+  /** Places merged into it (several courts side by side). */
+  count?: number;
 };
 
 /** Typed arrays of one mesh, as the geometry builder produces them. */

@@ -74,6 +74,25 @@ export type FeatureInfo = {
   actions: FeatureAction[];
 };
 
+/** What the record of an open-air leisure place shows (src/game/game.ts fills it). */
+export type SpotRecord = {
+  title: string;
+  /** "Parque infantil", "Pista deportiva"... */
+  use: string;
+  icon: string;
+  /** Sports of a pitch, in Spanish; null for the rest. */
+  sports: string | null;
+  /** m²; 0 when OSM maps it as a point. */
+  area: number;
+  /** Courts merged into it. */
+  count: number;
+  /** "300 m · ≈ 1.240 vecinos". */
+  reach: string;
+  /** "Cubre zonas verdes; mejorado." */
+  serves: string;
+  id: string;
+} & Pick<FeatureInfo, 'works' | 'owner' | 'actions'>;
+
 /** An improvement offered in a building's record. */
 export type FeatureAction = {
   id: string;
@@ -181,9 +200,15 @@ export const createHud = () => {
     featureTitle: byId('feature-title'),
     featureUse: byId('feature-use'),
     featureKind: byId('feature-kind'),
+    featureKindLabel: byId('feature-kind-label'),
     featureLevels: byId('feature-levels'),
+    featureLevelsRow: byId('feature-levels-row'),
     featureArea: byId('feature-area'),
+    featureAreaRow: byId('feature-area-row'),
+    featureAreaLabel: byId('feature-area-label'),
     featureFloor: byId('feature-floor'),
+    featureFloorRow: byId('feature-floor-row'),
+    featureCoverageLabel: byId('feature-coverage-label'),
     featureResidentsRow: byId('feature-residents-row'),
     featureResidents: byId('feature-residents'),
     featureIbiRow: byId('feature-ibi-row'),
@@ -210,7 +235,7 @@ export const createHud = () => {
   let onRestart: () => void = () => {};
 
   /** Age, state, works and what can be done: the part of the record about improving it. */
-  const renderUpgrades = (feature: FeatureInfo): void => {
+  const renderUpgrades = (feature: Pick<FeatureInfo, 'age' | 'works' | 'owner' | 'actions'>): void => {
     const { age, works, owner, actions } = feature;
     const rows: string[] = [];
     if (age) {
@@ -413,6 +438,13 @@ export const createHud = () => {
       }
       const { meta, census } = feature;
       const facility = census?.facility ?? null;
+      // A leisure place's record (showSpot) relabels and hides some rows.
+      nodes.featureKindLabel.textContent = 'Uso';
+      nodes.featureAreaLabel.textContent = 'Planta (huella)';
+      nodes.featureCoverageLabel.textContent = 'Servicios cerca';
+      nodes.featureLevelsRow.hidden = false;
+      nodes.featureAreaRow.hidden = false;
+      nodes.featureFloorRow.hidden = false;
       // Untagged buildings the census counts as homes read as homes.
       const kind = meta.kind === 'other' && (census?.residents ?? 0) > 0 ? 'residential' : meta.kind;
       const use = facility ? FACILITY_LABELS[facility] ?? facility : KIND_LABELS[kind] ?? kind;
@@ -440,6 +472,30 @@ export const createHud = () => {
       renderUpgrades(feature);
       // Catastro buildings carry their cadastral reference; OSM ones their way or relation.
       nodes.featureId.textContent = meta.id.startsWith('c') ? `Ref. catastral ${meta.id.slice(1)}` : `OSM ${meta.id}`;
+      nodes.featurePanel.hidden = false;
+    },
+
+    /** The record of an open-air leisure place, in the same panel as a building's. */
+    showSpot: (spot: SpotRecord): void => {
+      nodes.featureTitle.textContent = spot.title;
+      nodes.featureUse.replaceChildren(icon(spot.icon), document.createTextNode(spot.use));
+      nodes.featureKindLabel.textContent = spot.sports ? 'Deportes' : 'Uso';
+      nodes.featureKind.textContent = spot.sports ?? 'Público, al aire libre';
+      nodes.featureLevelsRow.hidden = true;
+      nodes.featureFloorRow.hidden = true;
+      nodes.featureAreaLabel.textContent = spot.count > 1 ? `Superficie (${spot.count} pistas)` : 'Superficie';
+      nodes.featureAreaRow.hidden = spot.area <= 0;
+      nodes.featureArea.textContent = `${number(spot.area)} m²`;
+      nodes.featureResidentsRow.hidden = true;
+      nodes.featureIbiRow.hidden = true;
+      nodes.featureOutside.hidden = true;
+      nodes.featureCoverageRow.hidden = false;
+      nodes.featureCoverageLabel.textContent = 'Llega a';
+      nodes.featureCoverage.textContent = spot.reach;
+      nodes.featureCovered.hidden = false;
+      nodes.featureCovered.textContent = spot.serves;
+      renderUpgrades({ age: null, works: spot.works, owner: spot.owner, actions: spot.actions });
+      nodes.featureId.textContent = `OSM ${spot.id}`;
       nodes.featurePanel.hidden = false;
     },
 

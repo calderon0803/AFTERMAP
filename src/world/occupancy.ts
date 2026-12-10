@@ -18,6 +18,8 @@ export const WATER = 1;
 export const BUILDING = 2;
 export const ROAD = 3;
 export const RAIL = 4;
+/** A pitch or a playground: public ground the works cannot take. */
+export const LEISURE = 5;
 
 export type Occupancy = { cells: Uint8Array; overhangs: Float32Array[] };
 
@@ -115,6 +117,7 @@ export const buildOccupancy = (chunk: ChunkData, chunkSize: number): Occupancy =
 
   for (const area of chunk.areas ?? []) {
     if (area.kind === 'water') fillRing(grid, cells, size, x0, z0, area.ring, WATER);
+    else if (area.kind === 'pitch' || area.kind === 'playground') fillRing(grid, cells, size, x0, z0, area.ring, LEISURE);
   }
   for (const building of chunk.buildings ?? []) {
     fillRing(grid, cells, size, x0, z0, building.ring, BUILDING);

@@ -86,14 +86,14 @@
         <button type="button" id="feature-close" aria-label="Cerrar">×</button>
         <h2 id="feature-title">Edificio</h2>
         <p class="feature__use" id="feature-use"></p>
-        <div><span>Uso</span><b id="feature-kind">—</b></div>
-        <div><span>Plantas</span><b id="feature-levels">—</b></div>
-        <div><span>Planta (huella)</span><b id="feature-area">—</b></div>
-        <div><span>Superficie construida</span><b id="feature-floor">—</b></div>
+        <div><span id="feature-kind-label">Uso</span><b id="feature-kind">—</b></div>
+        <div id="feature-levels-row"><span>Plantas</span><b id="feature-levels">—</b></div>
+        <div id="feature-area-row"><span id="feature-area-label">Planta (huella)</span><b id="feature-area">—</b></div>
+        <div id="feature-floor-row"><span>Superficie construida</span><b id="feature-floor">—</b></div>
         <div id="feature-residents-row"><span>Vecinos</span><b id="feature-residents">—</b></div>
         <div id="feature-ibi-row"><span>IBI al año</span><b id="feature-ibi">—</b></div>
         <p class="feature__outside" id="feature-outside" hidden>Fuera de tu término municipal: aquí no gobiernas.</p>
-        <div id="feature-coverage-row"><span>Servicios cerca</span><b id="feature-coverage">—</b></div>
+        <div id="feature-coverage-row"><span id="feature-coverage-label">Servicios cerca</span><b id="feature-coverage">—</b></div>
         <p class="feature__covered" id="feature-covered"></p>
         <section class="feature__upgrades" id="feature-upgrades" hidden></section>
         <p class="feature__id" id="feature-id"></p>
@@ -206,7 +206,7 @@
             </div>
             <div>
               <h3><i data-icon="click"></i>Edificios</h3>
-              <p><kbd>Clic</kbd> ver la ficha de un edificio: uso, plantas, superficie, vecinos, IBI y servicios cerca</p>
+              <p><kbd>Clic</kbd> ver la ficha de un edificio (uso, plantas, superficie, vecinos, IBI y servicios cerca) o de un parque o una pista (su icono)</p>
               <p><kbd>Esc</kbd> cerrar</p>
             </div>
             <div>
