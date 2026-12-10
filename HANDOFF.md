@@ -501,6 +501,34 @@ Cambiar el formato exige subir `SAVE.VERSION`.
   el atractivo) y obras previstas en los 12 meses siguientes (para la previsión). Las
   cuotas de obra salen en el gasto `works` y las ventas en el ingreso `sales`. Una obra
   que abre cuenta en las cuentas desde el mes siguiente.
+- **Mejoras de edificios** (`src/game/upgrades.ts`, `CONDITION` y `EXPANSIONS` en la
+  configuración). El pipeline guarda el año de construcción (`buildings.years`: el
+  `dateOfConstruction` del Catastro, o `start_date` de OSM; 0 si no se sabe; en Torrelavega
+  lo tienen 5.296 de 7.695). La edad cuenta desde ese año o desde la última
+  rehabilitación (`FacilitiesState.renovated`, índice del censo → año): bueno < 30 años,
+  envejecido < 50, «necesita rehabilitación» desde 50 (la IEE). Tres obras, que se pagan
+  como las demás y viven en `FacilitiesState.improvements`:
+  - **Rehabilitar** un edificio municipal (`CONDITION.MUNICIPAL`; los colegios con nombre
+    de instituto, «CIFP», «Escuela Oficial»... o «Colegio» sin «Público» no lo son):
+    150 €/m² construido, 4 meses + 1 por 1.000 m² (máx. 12). Hecha, ahorra 8 €/m² al año
+    de energía, que se resta de «Administración general» (`FacilityEffects.energySaving`).
+    Un equipamiento municipal de 50 años o más llega al 80 % de su radio (`POOR_REACH`).
+  - **Ayudas** a viviendas de 40 años o más: 4.000 € por vivienda (la parte municipal),
+    12 meses, para un edificio o para todos los que cumplan en 200 m.
+  - **Ampliar** un equipamiento municipal del censo o propio: radio × 1,4-1,5 y más
+    mantenimiento. La ficha calcula a cuántos vecinos sin esa categoría cerca llegaría:
+    en Torrelavega casi ninguno (ya está cubierta), en Cartes o Camargo cientos o miles.
+  - **Estado de las viviendas**: la media por vecino de 1 − (edad − 30) / 50 (entre 0 y
+    1). Lo que suba o baje respecto a la toma de posesión (`housingStart`) entra en la
+    satisfacción con peso 0,5. Sin hacer nada, en Torrelavega baja del 55 % al 49 % en
+    cuatro años (≈ −0,4 % de población al año al cabo de ellos).
+  - Las partidas anteriores se adaptan al cargar: `satisfactionStart` se corrige con la
+    diferencia que da el estado de los equipamientos (`conditionAware`) y `housingStart`
+    se fija ese día, así que cargar no cambia nada.
+  - Cada 1 de enero los edificios cumplen un año: se recalculan la cobertura y el estado,
+    y el informe anual cuenta los edificios municipales que necesitan obras.
+  - Capa «Estado de los edificios» (última de `L`): cuadrados del tamaño de cada huella
+    sobre la textura de la capa, y el minimapa coloreado igual.
 - **3D** (`src/world/facility-meshes.ts`). Cada obra es un grupo de cajas sobre una
   plataforma nivelada; se reconstruye solo cuando cambian sus meses. En obras, tierra o un
   bloque de hormigón que crece dentro de un andamio naranja. La silueta de colocación y

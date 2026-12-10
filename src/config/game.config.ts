@@ -392,6 +392,70 @@ export const FACILITIES = [
   { id: 'industrial', name: 'Polígono industrial', icon: 'industrial', category: null, size: [160, 110], levels: 0, shape: 'estate', cost: 4_000_000, months: 16, upkeep: 25_000, businessFloor: 15_000, sale: 4_400_000, color: 0x8d7f6c, hint: 'Parcelas urbanizadas para empresas: al terminar se venden por algo más de lo que costaron, y luego pagan IAE e IBI.' },
 ] as const;
 
+/**
+ * The state of the buildings and what the town hall can do about it
+ * (src/game/upgrades.ts). Ages come from the Catastro's year of construction:
+ * years since it was built, or since it was last rehabilitated.
+ */
+export const CONDITION = {
+  /** Up to this age a building is in good shape. */
+  AGE_GOOD: 30,
+  /** From this age it needs rehabilitation: the age of the compulsory building inspection (IEE). */
+  AGE_POOR: 50,
+  /** A home's condition goes from 1 at AGE_GOOD down to 0 at this age. */
+  AGE_WORN: 80,
+  /**
+   * Attractiveness per point of the residents' average home condition gained
+   * since taking office, as a share of COVERAGE.ATTRACTIVENESS_WEIGHT: an
+   * ageing stock slowly drives people away, a rehabilitated one keeps them.
+   */
+  HOUSING_WEIGHT: 0.5,
+  /** Reach of a municipal facility in poor condition: fewer people go to a run-down hall. */
+  POOR_REACH: 0.8,
+  /**
+   * Public buildings the town hall owns and keeps, the only ones it can
+   * improve (primary schools included: their upkeep is municipal). Health
+   * centres, secondary schools or barracks belong to Cantabria or the State.
+   */
+  MUNICIPAL: ['townhall', 'school', 'kindergarten', 'library', 'sports', 'civic_centre', 'culture', 'social', 'market'],
+  /** Facade and roof of a public building, € per m² built (scaffolding, insulation, new roof). */
+  REHAB_PER_M2: 150,
+  REHAB_MIN: 60_000,
+  /** Months of works: a base plus one per 1,000 m² built, up to a ceiling. */
+  REHAB_MONTHS: 4,
+  REHAB_MONTHS_MAX: 12,
+  /**
+   * Heating and power a rehabilitated public building saves a year, € per m²
+   * built (insulated walls and roof): a school of 3,000 m² saves ≈ 24 k€, so
+   * the works pay for themselves in about twenty years.
+   */
+  REHAB_SAVING_PER_M2: 8,
+  /**
+   * Grants to rehabilitate private homes (an urban regeneration area): the
+   * town hall's share per dwelling; the State and the owners pay the rest.
+   */
+  GRANT_PER_DWELLING: 4_000,
+  GRANT_MONTHS: 12,
+  /** Buildings at least this old qualify. */
+  GRANT_AGE: 40,
+  /** The area a neighbourhood programme covers around the chosen building, meters. */
+  GRANT_RADIUS: 200,
+  /** Dwellings of a home without the Catastro's figure: its residents over this. */
+  RESIDENTS_PER_DWELLING: 2.5,
+};
+
+/**
+ * Enlargements of a municipal facility, by the coverage it gives: once each.
+ * `reach` multiplies its radius; `upkeep` is added every year once done.
+ */
+export const EXPANSIONS = [
+  { category: 'education', name: 'Ampliación: aulas nuevas y comedor', hint: 'Más plazas: llegan alumnos de más lejos.', cost: 1_600_000, months: 12, upkeep: 45_000, reach: 1.4 },
+  { category: 'sports', name: 'Ampliación: piscina cubierta y pistas', hint: 'Una piscina atrae a vecinos de todo el municipio.', cost: 2_400_000, months: 14, upkeep: 90_000, reach: 1.5 },
+  { category: 'culture', name: 'Ampliación: sala de estudio y auditorio', hint: 'Estudio hasta tarde y actos para todo el barrio.', cost: 700_000, months: 8, upkeep: 30_000, reach: 1.4 },
+  { category: 'care', name: 'Ampliación: centro de día', hint: 'Atención de día para mayores que siguen en su casa.', cost: 900_000, months: 8, upkeep: 60_000, reach: 1.4 },
+  { category: 'green', name: 'Mejora: zona infantil, pista y fuentes', hint: 'Un parque con más usos atrae a familias de más lejos.', cost: 250_000, months: 4, upkeep: 15_000, reach: 1.4 },
+] as const;
+
 /** Placing works on the map (src/game/placement.ts). */
 export const PLACEMENT = {
   /** Side of a cell of the chunks' occupancy map (buildings, roads, water), meters. */

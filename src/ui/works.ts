@@ -40,9 +40,37 @@ const effectOf = (type: FacilityType): string => {
 /** Money the town can start works with: its cash, less what the works in progress still owe. */
 export type Funds = { cash: number; committed: number };
 
-export const createBuildWindow = (handlers: { funds: () => Funds; onChoose: (type: FacilityTypeId) => void }) => {
+/** Works on standing buildings, for the Build window's list. */
+export type ImprovementRow = { id: number; label: string; done: number; months: number; cost: number };
+
+export const createBuildWindow = (handlers: {
+  funds: () => Funds;
+  onChoose: (type: FacilityTypeId) => void;
+  improvements: () => ImprovementRow[];
+  onShowImprovement: (id: number) => void;
+}) => {
   const overlay = byId('build-overlay');
   const body = byId('build-body');
+
+  /** Improvements under way: they are started from a building's record, not from here. */
+  const improvementsHtml = (): string => {
+    const rows = handlers.improvements();
+    const list = rows
+      .map(
+        (row) => `
+        <div class="improvement">
+          <span>${escapeHtml(row.label)}</span>
+          <span class="improvement__months">${row.done} de ${row.months} meses · ${formatMoney(row.cost)}</span>
+          <button type="button" class="button button--small" data-improvement="${row.id}">Ver</button>
+        </div>`,
+      )
+      .join('');
+    return `
+      <h3 class="window__subtitle">Mejoras de edificios</h3>
+      <p class="window__note">Rehabilitar fachadas y cubiertas, ayudas a los vecinos para arreglar sus casas o ampliar un equipamiento: se encargan desde la ficha de cada edificio (clic sobre él).</p>
+      ${list ? `<div class="improvements">${list}</div>` : ''}
+      <h3 class="window__subtitle">Construir</h3>`;
+  };
 
   const render = (): void => {
     const { cash, committed } = handlers.funds();
@@ -71,6 +99,7 @@ export const createBuildWindow = (handlers: { funds: () => Funds; onChoose: (typ
         <div><span>Obras por pagar</span><b>${formatMoney(committed)}</b></div>
         <div><span>Disponible para obras</span><b class="${free < 0 ? 'is-bad' : ''}">${formatMoney(free)}</b></div>
       </div>
+      ${improvementsHtml()}
       <p class="window__note">Las obras se pagan mes a mes mientras duran, pero hay que tener el dinero al empezarlas: si no llega, pide un préstamo (<kbd>U</kbd>). Abiertas, cuestan su mantenimiento cada año y acercan servicios a los vecinos: un pueblo mejor atendido gana habitantes.</p>
       <div class="catalog">${cards}</div>`;
     hydrateIcons(body);
@@ -81,6 +110,12 @@ export const createBuildWindow = (handlers: { funds: () => Funds; onChoose: (typ
   };
 
   body.addEventListener('click', (event) => {
+    const show = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-improvement]');
+    if (show) {
+      close();
+      handlers.onShowImprovement(Number(show.dataset.improvement));
+      return;
+    }
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-choose]');
     if (!button || button.disabled) return;
     close();
@@ -112,9 +147,18 @@ export type WorksInfo = {
   facility: Facility;
   /** Residents its coverage reaches, if it gives any and is open. */
   residents: number | null;
+  /** Its enlargement (EXPANSIONS), if its kind has one and it is open. */
+  expansion: {
+    name: string;
+    detail: string;
+    /** Months done of how many, while in works. */
+    progress: { done: number; months: number } | null;
+    finished: boolean;
+    blocked: string | null;
+  } | null;
 };
 
-export const createWorksCard = (handlers: { onRemove: (id: number) => void; onClose: () => void }) => {
+export const createWorksCard = (handlers: { onRemove: (id: number) => void; onExpand: (id: number) => void; onClose: () => void }) => {
   const panel = byId('works-panel');
   const body = byId('works-body');
   let shown: number | null = null;
@@ -143,13 +187,37 @@ export const createWorksCard = (handlers: { onRemove: (id: number) => void; onCl
       <div><span>Mantenimiento</span><b>${formatMoney(type.upkeep)}/año${open ? '' : ' al abrir'}</b></div>
       ${effect ? `<div><span>Da</span><b>${escapeHtml(effect)}</b></div>` : ''}
       ${info.residents !== null ? `<div><span>Vecinos a su alcance</span><b>≈ ${formatNumber(info.residents)}</b></div>` : ''}
+      ${expansionHtml(info)}
       <button type="button" class="button button--quiet${armed ? ' button--danger' : ''}" data-remove="${facility.id}">
         ${armed ? (open ? '¿Seguro? Pulsa otra vez para derribarlo' : '¿Seguro? Lo pagado se pierde') : open ? 'Derribar' : 'Parar las obras'}
       </button>`;
     hydrateIcons(body);
   };
 
+  /** The enlargement: offered, under way or done. */
+  const expansionHtml = (info: WorksInfo): string => {
+    const { expansion } = info;
+    if (!expansion) return '';
+    if (expansion.finished) return `<p class="feature__works"><i data-icon="works"></i>${escapeHtml(expansion.name)}: hecha</p>`;
+    if (expansion.progress) {
+      const { done, months } = expansion.progress;
+      return `
+        <p class="feature__works"><i data-icon="works"></i>${escapeHtml(expansion.name)}: ${done} de ${months} meses</p>
+        <div class="meter"><i style="width:${Math.round((done / months) * 100)}%"></i></div>`;
+    }
+    return `
+      <button type="button" class="button feature__action" data-expand="${info.facility.id}" ${expansion.blocked ? 'disabled' : ''}>
+        <b>${escapeHtml(expansion.name)}</b>
+        <small>${escapeHtml(expansion.blocked ? `${expansion.detail} · ${expansion.blocked}` : expansion.detail)}</small>
+      </button>`;
+  };
+
   body.addEventListener('click', (event) => {
+    const expand = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-expand]');
+    if (expand && !expand.disabled) {
+      handlers.onExpand(Number(expand.dataset.expand));
+      return;
+    }
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-remove]');
     if (!button) return;
     if (!armed) {
@@ -230,6 +298,16 @@ export const createLayerLegend = () => {
       const [low, high] = ramp.children;
       low.textContent = category ? 'lejos' : 'nada cerca';
       high.textContent = category ? 'cerca' : 'todo cerca';
+      panel.hidden = false;
+    },
+    /** The state of the buildings. @param poor share of the residents in homes that need rehabilitation */
+    showCondition: (poor: number): void => {
+      title.textContent = 'Estado de los edificios';
+      status.textContent = `El ${formatNumber(poor * 100)} % de los vecinos vive en casas que necesitan rehabilitación`;
+      ramp.classList.remove('layer__ramp--binary');
+      const [low, high] = ramp.children;
+      low.textContent = 'viejo';
+      high.textContent = 'nuevo';
       panel.hidden = false;
     },
     hide: (): void => {

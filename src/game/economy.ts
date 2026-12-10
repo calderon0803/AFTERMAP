@@ -142,9 +142,11 @@ export type FacilityEffects = {
   satisfactionGain: number;
   /** What the works in progress will cost in the next twelve months. */
   plannedWorks: number;
+  /** Heating and power the rehabilitated municipal buildings save a year: off the town hall's running costs. */
+  energySaving: number;
 };
 
-export const NO_FACILITY_EFFECTS: FacilityEffects = { upkeep: 0, businessFloor: 0, satisfactionGain: 0, plannedWorks: 0 };
+export const NO_FACILITY_EFFECTS: FacilityEffects = { upkeep: 0, businessFloor: 0, satisfactionGain: 0, plannedWorks: 0, energySaving: 0 };
 
 /** Everything a save keeps. */
 export type EconomyState = {
@@ -324,6 +326,9 @@ export const yearlyBudget = (
     if (service.fee) feeCovered += cost;
   }
   if (effects.upkeep > 0) expense.facilities = effects.upkeep;
+  if (effects.energySaving > 0 && expense.administration !== undefined) {
+    expense.administration = Math.max(0, expense.administration - effects.energySaving);
+  }
   const cadastral = population * ECONOMY.HOUSING_VALUE_PER_RESIDENT + businessFloor * ECONOMY.BUSINESS_VALUE_PER_M2;
   return {
     income: {

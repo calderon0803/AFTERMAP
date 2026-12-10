@@ -47,6 +47,8 @@ export type FeatureBuilding = {
   /** From the Catastro: homes it holds and its official built floor area, m². */
   dwellings?: number;
   floorArea?: number;
+  /** Year it was built: the Catastro's, or OSM's start_date. */
+  year?: number;
 };
 
 export type FeatureRoad = { id: string; kind: string; width: number; path: LatLon[] };
