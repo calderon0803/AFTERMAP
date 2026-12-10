@@ -274,6 +274,16 @@ const polygonsOf = (element: OsmElement): LatLon[][][] => {
   return polygons;
 };
 
+/**
+ * Railways with track on the ground, drawn as a road of kind 'rail'. Lines
+ * that are gone (abandoned, razed) or not built yet (construction, proposed)
+ * have no rails; tunnels are dropped with everything below the street.
+ */
+/** Ballast bed of one track, meters, when the config has no width for 'rail'. */
+const RAIL_WIDTH = 4;
+
+const RAILWAYS = new Set(['rail', 'narrow_gauge', 'light_rail', 'tram', 'preserved', 'disused']);
+
 const isBelowStreet = (tags: Tags): boolean =>
   Boolean(tags.tunnel && tags.tunnel !== 'no' && tags.tunnel !== 'building_passage') ||
   tags.location === 'underground' ||
@@ -306,7 +316,8 @@ const areaKindOf = (tags: Tags): 'water' | 'green' | 'paved' | null => {
  * import maps every storey block of a building as a part on top of its
  * outline, and drawing both doubles the triangles and makes them flicker.
  */
-export const isWantedWay = (tags: Tags): boolean => Boolean(tags.building || tags.highway) || areaKindOf(tags) !== null;
+export const isWantedWay = (tags: Tags): boolean =>
+  Boolean(tags.building || tags.highway) || RAILWAYS.has(tags.railway) || areaKindOf(tags) !== null;
 
 /**
  * Multipolygon relations that can become buildings or areas.
@@ -366,6 +377,14 @@ export const osmToFeatures = (osmJson: { elements: Iterable<OsmElement> }, confi
         width: parseMeters(tags.width) ?? config.roadWidths[kind],
         path,
       });
+      continue;
+    }
+
+    if (RAILWAYS.has(tags.railway) && element.type === 'way') {
+      const path = toLatLonPath(element.geometry);
+      if (path.length < 2) continue;
+      // Each track is its own way: the width is its ballast bed, not the line's.
+      roads.push({ id: baseId, kind: 'rail', width: config.roadWidths.rail ?? RAIL_WIDTH, path });
     }
   }
 

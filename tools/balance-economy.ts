@@ -9,7 +9,7 @@
  *   npm run balance -- --policy lux --min 5000
  *
  * Policies: default, cheap (lowest taxes), max (highest taxes), lux
- * (excellent services), cut (cut services).
+ * (every service lever 30 % up), cut (every service lever 25 % down).
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -22,12 +22,13 @@ import {
   createEconomyState,
   debtOf,
   dispersionOf,
+  scaledLevers,
   settleMonth,
   sumOf,
   townProfile,
   yearlyBudget,
 } from '../src/game/economy.ts';
-import type { EconomyState, ServiceId, TaxId } from '../src/game/economy.ts';
+import type { EconomyState, TaxId } from '../src/game/economy.ts';
 import type { MunicipalityData } from '../src/shared/types.ts';
 
 const argument = (name: string, fallback: string): string => {
@@ -47,11 +48,12 @@ const POLICIES: Record<string, (state: EconomyState) => void> = {
   max: (state) => {
     for (const id of Object.keys(ECONOMY.TAXES) as TaxId[]) state.taxes[id] = ECONOMY.TAXES[id].max;
   },
+  // The levers move now; the quality follows month by month, as in the game.
   lux: (state) => {
-    for (const service of ECONOMY.SERVICES) state.quality[service.id as ServiceId] = 2;
+    for (const service of ECONOMY.SERVICES) state.services[service.id] = { levers: scaledLevers(service, 1.3), quality: 0.5 };
   },
   cut: (state) => {
-    for (const service of ECONOMY.SERVICES) state.quality[service.id as ServiceId] = 0;
+    for (const service of ECONOMY.SERVICES) state.services[service.id] = { levers: scaledLevers(service, 0.75), quality: 0.5 };
   },
 };
 const apply = POLICIES[policy];

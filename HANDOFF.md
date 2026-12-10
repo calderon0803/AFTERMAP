@@ -104,10 +104,15 @@ src/
                            polígono, tipos (lo usan pipeline y cliente)
   engine/                  renderer, cámara isométrica libre, bucle de paso fijo, entrada
   world/                   streaming de chunks, worker de geometría, materiales con el
-                           término, máscara del término (territory-mask.ts), paleta
+                           término, máscara del término (territory-mask.ts), paleta,
+                           mapa de ocupación (occupancy.ts), equipamientos en 3D
+                           (facility-meshes.ts), capa de cobertura (coverage-layer.ts)
   game/                    ensamblado (game.ts), municipio y censo, calendario, guardado,
-                           economía (economy.ts: funciones puras + createTreasury)
-  ui/                      HUD, ventana de hacienda (budget.ts), minimapa del término,
+                           economía (economy.ts: funciones puras + createTreasury),
+                           obras (facilities.ts), cobertura (coverage.ts), colocación
+                           (placement.ts)
+  ui/                      HUD, ventana de hacienda (budget.ts), construir y obras
+                           (works.ts), minimapa del término,
                            mapa de inicio (start-map.ts), formatos (format.ts), estilos
 docs/                      decisión tecnológica, arquitectura, pipeline, diseño del tycoon
 ```
@@ -199,12 +204,14 @@ El proyecto se presta a comprobarlo todo en ejecución, y conviene hacerlo:
 Geofabrik (`data/raw/cantabria-latest.osm.pbf`, 36 MB) y lo lee con un lector PBF propio
 sin dependencias (`tools/lib/pbf-reader.ts`, tres pasadas para no tener en memoria los
 nodos que nadie usa: 4,4 millones leídos en ~3 s). Los **edificios vienen del Catastro**
-(ver abajo). Resultado: **150.946 edificios, 82.764 chunks en 393 regiones, 39 MB**, en
-~35 s (la primera vez, más la descarga del Catastro: 103 ZIP, ~75 MB, unos minutos) y
+(ver abajo), más los que solo tiene OSM. Resultado: **181.396 edificios, 82.764 chunks en
+393 regiones, 40 MB**, en ~45 s (la primera vez, más la descarga del Catastro: 103 ZIP, ~75 MB, unos minutos) y
 menos de 1 GB de memoria. Pipeline en
 `tools/`: obtiene datos (Geofabrik/PBF, Overpass, fichero o generador),
 normaliza a edificios/viales/áreas, proyecta a plano local en metros, trocea en chunks
-de 256 m. Los viales se densifican y se cortan por chunk; las áreas se recortan contra
+de 256 m. Las **vías del tren** (`railway` = rail, narrow_gauge, light_rail, tram,
+preserved, disused; sin túneles) son viales de tipo `rail`, de 4 m de balasto por vía:
+se dibujan con sus dos carriles y la colocación de obras las respeta. Los viales se densifican y se cortan por chunk; las áreas se recortan contra
 los límites del chunk (Sutherland-Hodgman) para que el río no desaparezca al descargarse
 un chunk. El generador sintético admite **costa** o **río** (`config/world.config.json`);
 Torrelavega usa río, con las calles paralelas al cauce suprimidas y las perpendiculares
@@ -340,13 +347,19 @@ oficinas y comercio (`commercial`) y servicios públicos (`civic`). Los códigos
 municipio del Catastro **no** son los del INE (Santander es 39900), pero da igual: el censo
 se hace por posición.
 
-De OSM quedan los **nombres y los servicios públicos**: cada edificio de OSM con nombre o
-servicio se los pasa al edificio del Catastro que contiene más puntos de su planta (el
-centro y un punto cerca de cada esquina, para que un colegio en U cuyo centro es el patio
-encuentre su edificio). 3.649 los pasan. Los 421 servicios públicos sin edificio del
-Catastro debajo (sobre todo colegios, polideportivos e iglesias que el Catastro no
-publica) se dibujan con su forma de OSM; una veintena pueden solaparse con un vecino. Los
-726 nombres restantes se pierden. El id de un edificio del Catastro es `c` + su
+De OSM quedan los **nombres, los servicios públicos y los edificios que el Catastro no
+tiene**. Cada edificio de OSM con nombre o servicio se los pasa al edificio del Catastro
+que contiene más puntos de su planta (el centro y un punto cerca de cada esquina, para que
+un colegio en U cuyo centro es el patio encuentre su edificio): 3.649 los pasan. Un
+edificio de OSM sin edificio del Catastro debajo se dibuja con su forma de OSM: los 421
+servicios públicos siempre (colegios, polideportivos e iglesias que el Catastro no
+publica; una veintena pueden solaparse con un vecino) y **34.081 edificios más** si el
+Catastro cubre menos del 15 % de su planta (rejilla de 6×6 puntos; por encima es el mismo
+edificio dibujado unos metros desplazado). Son sobre todo las grandes fábricas, que el
+Catastro trata como bienes de características especiales y no publica en sus datos
+abiertos (Sniace y Solvay en Torrelavega), y naves, supermercados, cobertizos y obras
+nuevas. No tienen viviendas oficiales, así que no se llevan vecinos; sí pagan IBI y, si
+son industria o comercio, cuentan como suelo de empresas. El id de un edificio del Catastro es `c` + su
 referencia catastral, y la ficha la enseña.
 
 **Viviendas.** Con el Catastro, la población del INE se reparte por **viviendas
@@ -380,7 +393,7 @@ ayuntamiento español real:
   un 4 % de superávit (la ley exige presupuestos equilibrados). Sin eso, los municipios
   dispersos quebraban sin tocar nada. Se guarda por partida (`otherPerResident`).
 - **Gastos**: los servicios de `ECONOMY.SERVICES`, por tramo de población, a un coste por
-  habitante × calidad (0,75 / 1 / 1,3). Los de red (calles, alumbrado, agua, basura,
+  habitante que depende de sus **palancas** (ver abajo). Los de red (calles, alumbrado, agua, basura,
   transporte) se encarecen en los municipios **dispersos**, según la densidad real
   (habitantes por km² del término) y no según los edificios de OSM, que no son fiables.
   La administración tiene además un coste fijo, que reparten los pueblos pequeños.
@@ -391,11 +404,40 @@ ayuntamiento español real:
   cuotas; el 31 de diciembre se cierra el ejercicio (`closeYear`), entran en vigor los
   impuestos aprobados durante el año y se cuentan los años en rojo: dos seguidos y la
   partida termina (se borra el guardado).
+- **Servicios con palancas** (`ECONOMY.SERVICES[].levers`, `ECONOMY.SERVICE_QUALITY`).
+  Cada servicio tiene una o dos decisiones en unidades reales (días de recogida, agentes
+  por 1.000 hab., horas de farolas, minutos entre autobuses...), con un valor de
+  referencia `ref` que es el que hereda el municipio y por el que se paga `cost`. Cada
+  palanca mueve en proporción su parte del coste (`share`; el resto es fijo) y su peso en
+  la calidad (`weight`), con rendimientos decrecientes: calidad objetivo = 0,5 + 0,9 ×
+  ln(palanca / referencia), entre 0 y 1. Las palancas `inverse` son mejores cuanto más
+  bajas (minutos, horas de espera). Las de **inversión** (`investment`: farolas LED) se
+  compran de una vez (€ por habitante y punto, como «Obras e inversiones») y abaratan el
+  servicio (`saving` al 100 %): en Torrelavega pasar del 40 % al 100 % de LED cuesta
+  2,2 M€ y ahorra 0,3 M€ al año.
+- **Calidad con inercia**: cada mes la calidad real (`EconomyState.services[id].quality`)
+  recorre un 12 % de lo que le falta hasta la objetiva si baja y un 7 % si sube. Bajar la
+  recogida de 6 a 3 días ahorra un 35 % y lleva la calidad del 50 % al 25 % en un año;
+  volver a 6 días solo la sube al 39 % en otro. Las **quejas** al mes son
+  población / 1.000 × 2 × (1 − calidad)²; al bajar del 30 % (o volver a pasarlo) el juego
+  lo avisa. Las partidas guardadas con niveles (0/1/2) se convierten en palancas al 75 %,
+  100 % o 130 %.
+- **Cartas de quejas** (`src/game/complaints.ts`, textos en `src/game/complaint-texts.ts`,
+  ventana `src/ui/complaints.ts`, tecla `K`, `ECONOMY.LETTERS`). Una muestra legible del
+  registro: cada mes llegan Σ quejas por 1.000 hab. × 0,5 cartas (≈ 5 con todo al 50 %,
+  hasta 8). Cada carta va sobre un servicio elegido en proporción a (1 − calidad)⁶, para
+  que el que falla llene el buzón, y sobre su palanca peor; los textos que citan el valor
+  (`{v}`: «la basura solo pasa 2 días/semana») solo salen si la palanca está por debajo de
+  la heredada. La firma un vecino de una vivienda elegida por sus habitantes, con el
+  edificio con nombre más cercano (300 m) o la distancia y el rumbo desde el ayuntamiento.
+  Con la calidad bajo el 30 % el tono es enfadado. Se guardan las 80 últimas
+  (`SaveData.letters`, validadas al cargar); «Ver en el mapa» lleva la cámara y abre la
+  ficha del edificio en cuanto su chunk está cargado.
 - **Población**: cada mes cambia hasta un 0,3 % según el **atractivo** (−1 a +1): calidad
-  media de los servicios frente a lo que pagan los vecinos (IBI, vehículos y tasas; el IAE
+  real media de los servicios frente a lo que pagan los vecinos (IBI, vehículos y tasas; el IAE
   no). Al cruzar 5.000, 20.000 o 50.000 habitantes cambian los servicios obligatorios.
 - Con los valores por defecto ningún municipio quiebra en cuatro años; con los impuestos
-  al mínimo o todo en «excelente», todos; con los impuestos al máximo, sobra dinero pero
+  al mínimo o todas las palancas un 30 % arriba (`--policy lux`), todos; con los impuestos al máximo, sobra dinero pero
   se pierde un 6 % de población (en la fase 4 la aprobación lo castigará más).
 
 **Ventanas** (`src/ui/budget.ts`, `hud.showReport`, `hud.showFinal`). La hacienda, con
@@ -415,29 +457,76 @@ controles, la hacienda y el informe de fin de año paran el tiempo.
 **Minimapa** (`src/ui/minimap.ts`). El término entero, con el norte arriba: su tierra,
 cada edificio del censo como un cuadrado del tamaño de su huella y del color de su uso, el
 límite en dorado y el trozo de suelo que ve la cámara (las cuatro esquinas de la pantalla
-proyectadas al plano del suelo). El mapa se dibuja una vez en un canvas aparte; cada
-redibujado solo lo copia y traza la vista. Clic o arrastre sobre él llevan la cámara.
+proyectadas al plano del suelo). El mapa se dibuja en un canvas aparte, de nuevo solo
+cuando cambia la capa (con la de cobertura, las casas toman sus colores); cada redibujado
+lo copia, pinta las obras (naranja) y traza la vista. Clic o arrastre sobre él llevan la cámara.
 
 **Guardado** (`src/game/save.ts`). `localStorage`, una ranura por mundo
 (`aftermap.save.v3.<nombre>.<fuente>`). Guarda el municipio (código INE), el alcalde o
-alcaldesa, los días transcurridos, la velocidad, si estaba en pausa, la cámara y la
-economía entera (`restoreEconomyState` la revisa campo a campo al cargarla), cada 10 s
+alcaldesa, los días transcurridos, la velocidad, si estaba en pausa, la cámara, las obras
+y la economía entera (`restoreEconomyState` la revisa campo a campo al cargarla), cada 10 s
 de tiempo real, al ocultar la pestaña, al cerrarla y al cerrar cada año. Si el
 almacenamiento falla (ventana privada, cuota), el juego sigue sin guardar. Las partidas
 anteriores (v1 de supervivencia, v2 de la fase 1) se ignoran.
 Cambiar el formato exige subir `SAVE.VERSION`.
 
+**Construcción** (fase 3). Piezas, de abajo arriba:
+
+- **Mapa de ocupación** (`src/world/occupancy.ts`). El worker de geometría rasteriza cada
+  chunk en celdas de `PLACEMENT.CELL` (2 m): agua, edificios (dilatados una celda, para
+  dejar un paso), calles (con su anchura) y vías del tren (código propio, `RAIL`, para que
+  la colocación diga «Cruza la vía del tren»). Los contornos de edificio que se salen de su
+  chunk viajan aparte (`overhangs`) y `chunkManager.occupancyAt` los prueba en los chunks
+  vecinos. Devuelve `null` si el chunk aún no ha cargado.
+- **Obras** (`src/game/facilities.ts`, `FACILITIES`). Estado puro: lista de obras con su
+  tipo, centro, ángulo, meses hechos y dinero gastado. `advanceMonth` avanza todas, cobra
+  la cuota del mes (coste / meses) y devuelve las que abren y lo que se ingresa por ventas
+  (vivienda protegida, polígono). `committedOf` es lo que falta por pagar: el dinero libre
+  para una obra nueva es la caja menos eso.
+- **Colocación** (`src/game/placement.ts`). `checkPlacement` muestrea la huella girada
+  celda a celda y devuelve el primer problema, por este orden: fuera del término, agua,
+  edificios, calle, solape con otra obra (2 m de margen), terreno sin cargar, pendiente
+  (`MAX_SLOPE` del lado mayor) y desnivel (`MAX_RISE`). `game.ts` añade la falta de
+  dinero. El puntero se proyecta al suelo con un rayo contra un plano a la altura del
+  terreno, refinado tres veces con `heightAt`; solo se vuelve a comprobar al moverse,
+  girar o cada medio segundo.
+- **Cobertura** (`src/game/coverage.ts`, `COVERAGE`). Sitios = servicios del censo (por su
+  `facility` de OSM) + obras abiertas con categoría. `computeCoverage` da, por edificio del
+  censo, un bit por categoría cubierta (fuerza bruta: en Torrelavega, 5.348 edificios × 85
+  sitios en 0,6 ms; solo se recalcula cuando abre o se derriba algo), la parte de vecinos
+  cubiertos por categoría y la satisfacción media (pesos de `COVERAGE.CATEGORIES`).
+  `satisfactionStart` se fija al empezar la partida y se guarda.
+- **Efectos en la economía** (`FacilityEffects`): mantenimiento (gasto `facilities`),
+  suelo de empresas (más IAE e IBI), subida de satisfacción (× `ATTRACTIVENESS_WEIGHT` en
+  el atractivo) y obras previstas en los 12 meses siguientes (para la previsión). Las
+  cuotas de obra salen en el gasto `works` y las ventas en el ingreso `sales`. Una obra
+  que abre cuenta en las cuentas desde el mes siguiente.
+- **3D** (`src/world/facility-meshes.ts`). Cada obra es un grupo de cajas sobre una
+  plataforma nivelada; se reconstruye solo cuando cambian sus meses. En obras, tierra o un
+  bloque de hormigón que crece dentro de un andamio naranja. La silueta de colocación y
+  su radio de cobertura se dibujan por encima de todo (`depthTest: false`).
+- **Capa** (`src/world/coverage-layer.ts`). Un canvas de `LAYER_SIZE` sobre la caja del
+  término, recortado a su tierra, que el shader de los materiales mezcla con el color
+  (`uLayer`, `uLayerOn`). Todos los servicios: rampa rojo → verde por satisfacción; una
+  categoría: cubierto o no. `L` recorre ninguna → todas → cada categoría.
+- **Interfaz** (`src/ui/works.ts`). Ventana Construir (catálogo, pausa el juego), barra de
+  colocación, ficha de obra (progreso, coste, vecinos a su alcance, derribar o parar con
+  doble clic) y leyenda de la capa. La ficha de vivienda añade «Servicios cerca».
+- Guardado: el campo `facilities` (revisado con `restoreFacilitiesState`); no hizo falta
+  subir `SAVE.VERSION`, las partidas sin él empiezan sin obras.
+- Depuración: `__aftermap.debug.works`, `.coverage()` y `.skipMonth()` (liquida el mes
+  siguiente al instante).
+
 ## 8. Qué falta, por orden de valor
 
-Las fases 3 a 5 de [docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md):
+Las fases 4 y 5 de [docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md):
 
-1. **Construcción.** Solares libres, colocación de equipamientos con validación (edificios,
-   calles, término, pendiente: `chunkManager.isInsideBuilding` y `municipality.contains`
-   ya están), obras con duración y cobertura de servicios. Se pagarán con la caja y los
-   préstamos de la fase 2, y su mantenimiento entrará como un gasto más.
-2. **Política.** Grupos de vecinos y aprobación, peticiones y eventos, solicitudes al
+1. **Política.** Grupos de vecinos y aprobación, peticiones y eventos, solicitudes al
    Gobierno de Cantabria, campaña y elecciones cada 4 años, fin de partida.
-3. **Pulido.** Gráficas, noticias, tutorial, equilibrado y sonido. La paleta de colores
+2. **Pulido.** Gráficas, noticias, tutorial, equilibrado y sonido. De la fase 3 quedan
+   por pulir: un aviso de dónde faltan servicios (la capa lo enseña, pero nadie lo dice),
+   equipamientos con aspecto propio en lugar de cajas y la cobertura de los servicios de
+   los municipios vecinos (hoy solo cuenta lo del propio término). La paleta de colores
    (`src/world/palette.ts`) sigue siendo la apagada del juego de supervivencia: un tycoon
    pide una más viva.
 

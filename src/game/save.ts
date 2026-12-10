@@ -20,6 +20,10 @@ export type SaveData = {
   camera?: { x: number; z: number; zoom: number };
   /** The town's finances (src/game/economy.ts), checked again on load. */
   economy?: unknown;
+  /** The town hall's works (src/game/facilities.ts), checked again on load. */
+  facilities?: unknown;
+  /** The complaints box (src/game/complaints.ts), checked again on load. */
+  letters?: unknown;
 };
 
 /**

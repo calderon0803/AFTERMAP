@@ -69,8 +69,11 @@ elegir municipio → tomar posesión → (cada mes) ingresos y gastos
   alcantarillado y pavimentación; desde 5.000 habitantes además parque, biblioteca y
   tratamiento de residuos; desde 20.000 protección civil, servicios sociales, extinción
   de incendios e instalaciones deportivas; desde 50.000 transporte urbano y medio ambiente.
-  Cada uno tiene un **nivel de calidad** (recortado, normal, excelente) que cuesta más o
-  menos y pesa en la aprobación.
+  Cada uno se gestiona con **decisiones en unidades reales** (días de recogida, agentes,
+  horas de farolas, frecuencia del autobús...) de las que salen su coste y la calidad a la
+  que tiende; la calidad real la sigue con retraso y las quejas la acompañan. Las quejas se
+  leen: cada mes llegan cartas de vecinos con nombre y casa en el mapa sobre lo que peor
+  funciona.
 - **Personal**, **mantenimiento** de equipamientos y **obras** en curso.
 - **Deuda**: se puede pedir un préstamo con límite legal (110 % de los ingresos
   corrientes). Si el remanente es negativo dos años seguidos, intervención y fin de
@@ -156,7 +159,7 @@ Cada fase deja el juego jugable y se sube por separado.
 2. **Economía** (hecha). Población inicial repartida por edificios; ingresos y gastos
    mensuales; ventana de presupuesto e impuestos; servicios obligatorios con niveles de
    calidad; deuda y bancarrota; informe de fin de año.
-3. **Construcción.** Detección de solares; colocación de equipamientos con huella
+3. **Construcción** (hecha). Detección de solares; colocación de equipamientos con huella
    (validación contra edificios, calles, término y pendiente); obras con duración;
    equipamientos dibujados en 3D; cobertura y capa de satisfacción.
 4. **Política.** Grupos de vecinos y aprobación; peticiones y eventos; solicitudes al
@@ -169,7 +172,8 @@ Cada fase deja el juego jugable y se sube por separado.
 Decisiones tomadas al construirla (detalle en el HANDOFF, sección «Economía»):
 
 - **Los impuestos se aprueban durante el año y rigen desde el 1 de enero**, como las
-  ordenanzas fiscales reales. La calidad de los servicios cambia en el acto.
+  ordenanzas fiscales reales. El gasto de los servicios cambia en el acto; su calidad, poco
+  a poco (rehecho tras la fase 3: los tres niveles por servicio se quedaban cortos).
 - **Cada municipio hereda un presupuesto equilibrado** (4 % de superávit): «otros
   ingresos» (plusvalías, ICIO, multas) se calibra para cada uno al empezar. Sin eso, los
   municipios dispersos quebraban sin hacer nada y los compactos nadaban en dinero.
@@ -179,13 +183,44 @@ Decisiones tomadas al construirla (detalle en el HANDOFF, sección «Economía»
   un servicio público): en Cantabria son la mayoría.
 - **Los edificios vienen del Catastro** (servicio INSPIRE, datos abiertos): OSM no los
   tiene todos (Cartes: 40 para 5.866 habitantes; en el Catastro, 993 con 2.805
-  viviendas). OSM aporta nombres y servicios públicos. Los vecinos se reparten por
+  viviendas). OSM aporta nombres, servicios públicos y los edificios que el Catastro no
+  publica (las grandes fábricas, naves y obras nuevas), sin viviendas. Los vecinos se reparten por
   viviendas oficiales, como mucho 4 por vivienda; el juego avisa si no caben.
 - La **aprobación** aún no existe: por ahora la única respuesta de los vecinos es mudarse
   (hasta un 0,3 % al mes). Subir los impuestos al máximo da mucho superávit y solo cuesta
   un 6 % de población en cuatro años; la fase 4 tendrá que castigarlo en las urnas.
 - Quiebra: **dos cierres de año seguidos con la caja en negativo**. El descubierto cuesta
   un 6 % anual.
+
+### Cómo quedó la fase 3
+
+Decisiones tomadas al construirla (detalle en el HANDOFF, sección «Construcción»):
+
+- **Los solares no se precalculan**: cada chunk lleva un mapa de ocupación de 2 m (agua,
+  edificios con un margen de una celda, calles) que hace el worker de geometría. Al
+  colocar, la huella se muestrea celda a celda contra ese mapa, el término, las demás obras
+  y el relieve. Así vale cualquier forma y giro, no solo solares rectangulares.
+- **Pendiente**: el desnivel bajo la huella no puede pasar del 12 % de su lado mayor ni de
+  6 m en total; el equipamiento se asienta en una plataforma nivelada.
+- **Diez equipamientos** (`FACILITIES`): colegio, polideportivo, biblioteca, centro cívico,
+  parque, residencia de mayores, punto limpio, aparcamiento, vivienda protegida y polígono
+  industrial. Precios, plazos y mantenimiento son de orden de magnitud real.
+- **Las obras se pagan mes a mes** mientras duran, pero hay que tener el dinero libre al
+  empezarlas (caja menos lo que falta por pagar de las otras): si no llega, se pide un
+  préstamo. Derribar o parar una obra no devuelve lo gastado.
+- **La vivienda protegida y el polígono se venden al terminar**: la vivienda trae vecinos
+  (2,3 por piso) y recupera parte del coste; el polígono se vende por algo más de lo que
+  costó y añade suelo de empresas, que paga IAE e IBI.
+- **Cobertura**: nueve categorías de servicio, cada una con su radio (de 250 m del
+  aparcamiento a 3 km del punto limpio). Cuentan los servicios que ya hay en el censo
+  (colegios, centros de salud, polideportivos...) y los que construyes. La
+  **satisfacción** de un hogar es la parte ponderada de categorías que tiene cerca; la del
+  municipio, su media por vecino.
+- **La satisfacción mueve la población**: lo que suba respecto al día de la toma de
+  posesión entra en el atractivo (×4). Un parque en un barrio sin zonas verdes de
+  Torrelavega la sube 1,5 puntos.
+- Las zonas verdes, el reciclaje y el aparcamiento empiezan a cero en todas partes: el
+  censo no los tiene. Es el hueco más obvio que llenar al empezar.
 
 ## 8. Riesgos y preguntas abiertas
 

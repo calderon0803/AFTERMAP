@@ -41,14 +41,19 @@ generada. Si falta, la pantalla de carga lo dice.
 | `Shift` | Desplazar más rápido |
 | Arrastrar con el ratón | Desplazar el mapa |
 | Clic en el minimapa | Llevar la cámara a ese punto del término |
-| Clic izquierdo | Ficha del edificio: uso, plantas, superficie y vecinos |
+| Clic izquierdo | Ficha del edificio (uso, plantas, superficie, vecinos, servicios cerca) o de una obra |
 | `Espacio` | Pausar o reanudar el tiempo |
 | `1` – `3` | Velocidad ×1, ×2, ×4 |
 | `Q` / `E` | Girar la cámara en pasos de 90° |
 | Rueda, `+` / `-` | Zoom |
 | `P` | Presupuesto: ingresos, gastos y resultado del año |
 | `I` / `O` / `U` | Impuestos, servicios y deuda |
-| `Esc` | Cerrar la ficha, la hacienda o la ayuda |
+| `K` | Quejas de los vecinos: las cartas que llegan y lo que más quejas da |
+| `B` | Construir: elegir un equipamiento y su sitio |
+| `R` / `Shift+R` | Girar la obra que colocas 15° |
+| Clic derecho | Cancelar la obra que colocas |
+| `L` | Capa de cobertura: todos los servicios, cada uno, ninguna |
+| `Esc` | Cerrar la ficha, la hacienda, la ayuda o cancelar la obra |
 | `F1` | Ver los controles (pausa el tiempo) |
 | `F3` | Datos técnicos: fps, chunks, GPU, posición |
 | `F4` | Activar o desactivar sombras |
@@ -61,7 +66,7 @@ alcaldesa**. Solo salen los municipios de **5.000 habitantes o más**, de Santan
 Marina de Cudeyo. Si tienes partida guardada, la misma pantalla te deja continuarla;
 empezar otra la borra (lo pide confirmar).
 
-Hoy están las **fases 1 y 2** del diseño ([docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md)):
+Hoy están las **fases 1 a 3** del diseño ([docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md)):
 
 - **Tomas posesión en junio de 2027**, tras las municipales, y la cámara empieza sobre el
   ayuntamiento. El tiempo corre (un mes dura medio minuto a ×1) y se puede pausar.
@@ -77,18 +82,33 @@ Hoy están las **fases 1 y 2** del diseño ([docs/04-diseno-tycoon.md](docs/04-d
   la participación en los tributos del Estado y de Cantabria. Pagas los **servicios que
   la ley exige** a tu municipio según su población (Ley 7/1985, art. 26): de alumbrado y
   agua para todos a transporte urbano desde 50.000 habitantes.
-- **Tú decides**: los impuestos (las ordenanzas fiscales rigen desde el 1 de enero), la
-  calidad de cada servicio (recortado, normal o excelente) y la deuda (préstamos hasta el
-  límite legal y amortizaciones). Recortar o subir impuestos espanta vecinos; mejorar
-  servicios o bajar impuestos los atrae, y la población cambia mes a mes.
+- **Tú decides**: los impuestos (las ordenanzas fiscales rigen desde el 1 de enero), cómo
+  se presta cada servicio y la deuda (préstamos hasta el límite legal y amortizaciones).
+  Cada servicio se gestiona con decisiones reales: días de recogida de basura,
+  contenedores, agentes de policía por 1.000 habitantes, horas que se encienden las
+  farolas, minutos entre autobuses… Cambiar el alumbrado a LED es una inversión que luego
+  abarata la factura. El gasto cambia al momento, pero **la calidad sigue poco a poco**:
+  un servicio recortado se deteriora en meses, recuperarlo lleva más, y las quejas avisan
+  antes de que los vecinos se vayan. Cada mes llegan **cartas de vecinos** (`K`) sobre lo
+  que peor funciona, firmadas desde una casa real del mapa: «Ver en el mapa» lleva a ella
+  y «Ajustar» abre ese servicio. Los servicios que funcionan mal o los impuestos altos
+  espantan vecinos; lo contrario los atrae, y la población cambia mes a mes.
 - **Cada 31 de diciembre se cierra el ejercicio** con su informe. Dos años seguidos con la
   caja en negativo y el Gobierno de Cantabria **interviene** el ayuntamiento: fin de la
   partida.
-- **El minimapa** muestra el término entero con sus edificios por uso y el trozo que ves.
+- **Construyes equipamientos** (`B`): colegio, polideportivo, biblioteca, centro cívico,
+  parque, residencia, punto limpio, aparcamiento, vivienda protegida y polígono
+  industrial. Se colocan sobre suelo libre de tu término (ni edificios, ni calles, ni
+  vías del tren, ni agua, ni demasiada pendiente); la silueta se pone verde o roja y dice
+  por qué. Las obras duran meses y se pagan mes a mes; luego cuestan su mantenimiento.
+- **Cobertura y satisfacción** (`L`): cada servicio llega a un radio. La capa colorea el
+  término según los servicios que cada casa tiene cerca, y la ficha de cada vivienda dice
+  cuáles. Si la satisfacción sube, el pueblo atrae vecinos.
+- **El minimapa** muestra el término entero con sus edificios por uso, tus obras y el
+  trozo que ves; con la capa de cobertura activa, colorea las casas como ella.
 - **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.
 
-Vienen después la construcción de equipamientos en solares libres y la política
-(aprobación vecinal y elecciones cada cuatro años).
+Viene después la política (aprobación vecinal y elecciones cada cuatro años).
 
 ## Stack
 
@@ -142,9 +162,11 @@ src/
   config/          constantes de ejecución (streaming, cámara, tiempo, término)
   shared/          código que comparten pipeline y cliente (proyección, chunks, tipos)
   engine/          renderizador, cámara isométrica, bucle de paso fijo, entrada
-  world/           streaming de chunks, worker de geometría, materiales, máscara del término
-  game/            ensamblado, municipio y censo, calendario, guardado
-  ui/              HUD, minimapa del término, pantalla de inicio, estilos
+  world/           streaming de chunks, worker de geometría, materiales, máscara del término,
+                   mapa de ocupación, equipamientos en 3D, capa de cobertura
+  game/            ensamblado, municipio y censo, calendario, economía, obras, cobertura,
+                   colocación, guardado
+  ui/              HUD, hacienda, construir y obras, minimapa, pantalla de inicio, estilos
 docs/              decisión tecnológica, arquitectura, pipeline, diseño del tycoon
 ```
 

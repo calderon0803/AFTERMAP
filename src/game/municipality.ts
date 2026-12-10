@@ -157,6 +157,9 @@ export const createMunicipality = (data: MunicipalityData) => {
       return index === undefined ? null : entryAt(index);
     },
 
+    /** Inhabitants of a census building by its index, without building its whole entry. */
+    residentsAt: (index: number): number => homeWeight(index) * density(),
+
     population: (): number => population,
     /** Share of the population housed in buildings the map has (0..1). */
     coverage: (): number => (population > 0 ? Math.min(1, (homeTotal * density()) / population) : 1),

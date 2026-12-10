@@ -45,6 +45,10 @@
         <button type="button" class="toolbar__button" data-window="taxes" title="Impuestos (I)"><i data-icon="taxes"></i><span>Impuestos</span></button>
         <button type="button" class="toolbar__button" data-window="services" title="Servicios (O)"><i data-icon="services"></i><span>Servicios</span></button>
         <button type="button" class="toolbar__button" data-window="debt" title="Deuda (U)"><i data-icon="debt"></i><span>Deuda</span></button>
+        <button type="button" class="toolbar__button" data-action="letters" title="Quejas de los vecinos (K)"><i data-icon="complaints"></i><span>Quejas</span><b class="toolbar__badge" id="letters-badge" hidden></b></button>
+        <span class="toolbar__divider"></span>
+        <button type="button" class="toolbar__button" data-action="build" title="Construir (B)"><i data-icon="build"></i><span>Construir</span></button>
+        <button type="button" class="toolbar__button" data-action="layers" title="Capa de cobertura (L)"><i data-icon="layers"></i><span>Capas</span></button>
       </nav>
 
       <div class="log" id="event-log"></div>
@@ -89,10 +93,30 @@
         <div id="feature-residents-row"><span>Vecinos</span><b id="feature-residents">—</b></div>
         <div id="feature-ibi-row"><span>IBI al año</span><b id="feature-ibi">—</b></div>
         <p class="feature__outside" id="feature-outside" hidden>Fuera de tu término municipal: aquí no gobiernas.</p>
+        <div id="feature-coverage-row"><span>Servicios cerca</span><b id="feature-coverage">—</b></div>
+        <p class="feature__covered" id="feature-covered"></p>
         <p class="feature__id" id="feature-id"></p>
       </section>
 
-      <p class="hint"><kbd>F1</kbd> controles · <kbd>Espacio</kbd> pausa · <kbd>P</kbd> presupuesto</p>
+      <section class="panel panel--feature panel--works" id="works-panel" hidden aria-live="polite">
+        <button type="button" class="panel__close" id="works-close" aria-label="Cerrar">×</button>
+        <div id="works-body"></div>
+      </section>
+
+      <div class="dock">
+        <section class="panel dock__panel" id="placement-panel" hidden>
+          <p class="dock__title" id="placement-title"></p>
+          <p class="dock__status" id="placement-status"></p>
+          <p class="dock__keys"><kbd>R</kbd> girar · <kbd>clic</kbd> empezar la obra · <kbd>Esc</kbd> o <kbd>clic derecho</kbd> cancelar</p>
+        </section>
+        <section class="panel dock__panel" id="layer-panel" hidden>
+          <p class="dock__title"><i data-icon="coverage"></i><span id="layer-title"></span></p>
+          <div class="layer__ramp" id="layer-ramp"><span>nada cerca</span><span>todo cerca</span></div>
+          <p class="dock__status" id="layer-status"></p>
+          <p class="dock__keys"><kbd>L</kbd> siguiente capa</p>
+        </section>
+        <p class="hint"><kbd>F1</kbd> controles · <kbd>Espacio</kbd> pausa · <kbd>P</kbd> presupuesto · <kbd>B</kbd> construir</p>
+      </div>
 
       <div class="overlay" id="budget-overlay" hidden>
         <section class="panel window budget" role="dialog" aria-labelledby="budget-title">
@@ -107,6 +131,26 @@
             <button type="button" role="tab" class="tabs__tab" data-tab="debt"><i data-icon="debt"></i>Deuda</button>
           </div>
           <div class="window__body" id="budget-body"></div>
+        </section>
+      </div>
+
+      <div class="overlay" id="build-overlay" hidden>
+        <section class="panel window build" role="dialog" aria-labelledby="build-title">
+          <header class="window__head">
+            <h2 id="build-title"><i data-icon="build"></i>Construir <small class="help__paused">· juego en pausa</small></h2>
+            <button type="button" class="window__close" id="build-close" aria-label="Cerrar">×</button>
+          </header>
+          <div class="window__body" id="build-body"></div>
+        </section>
+      </div>
+
+      <div class="overlay" id="letters-overlay" hidden>
+        <section class="panel window" role="dialog" aria-labelledby="letters-title">
+          <header class="window__head">
+            <h2 id="letters-title"><i data-icon="complaints"></i>Quejas de los vecinos <small class="help__paused">· juego en pausa</small></h2>
+            <button type="button" class="window__close" id="letters-close" aria-label="Cerrar">×</button>
+          </header>
+          <div class="window__body" id="letters-body"></div>
         </section>
       </div>
 
@@ -136,8 +180,9 @@
           <p class="help__goal" id="help-goal">
             Gobiernas un municipio real de Cantabria, con sus edificios, calles y montes. Fija los
             impuestos y la calidad de los servicios, y que las cuentas cuadren: cerrar dos años
-            seguidos en números rojos trae la intervención del Gobierno de Cantabria. Pronto
-            llegarán las obras y las elecciones.
+            seguidos en números rojos trae la intervención del Gobierno de Cantabria. Construye
+            colegios, parques o polideportivos cerca de los vecinos: un pueblo mejor atendido
+            gana habitantes. Pronto llegarán las elecciones.
           </p>
           <div class="help__groups">
             <div>
@@ -160,13 +205,20 @@
             </div>
             <div>
               <h3><i data-icon="click"></i>Edificios</h3>
-              <p><kbd>Clic</kbd> ver la ficha de un edificio: uso, plantas, superficie, vecinos e IBI</p>
+              <p><kbd>Clic</kbd> ver la ficha de un edificio: uso, plantas, superficie, vecinos, IBI y servicios cerca</p>
               <p><kbd>Esc</kbd> cerrar</p>
+            </div>
+            <div>
+              <h3><i data-icon="build"></i>Obras</h3>
+              <p><kbd>B</kbd> construir · <kbd>R</kbd> girar la obra</p>
+              <p><kbd>L</kbd> capa de cobertura de los servicios</p>
+              <p>Las obras se pagan cada mes mientras duran; después cuestan su mantenimiento</p>
             </div>
             <div>
               <h3><i data-icon="budget"></i>Hacienda</h3>
               <p><kbd>P</kbd> presupuesto · <kbd>I</kbd> impuestos</p>
               <p><kbd>O</kbd> servicios · <kbd>U</kbd> deuda</p>
+              <p><kbd>K</kbd> quejas de los vecinos</p>
               <p>Las cuentas se liquidan cada mes; el año se cierra el 31 de diciembre</p>
             </div>
           </div>

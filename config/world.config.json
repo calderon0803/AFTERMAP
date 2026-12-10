@@ -34,6 +34,7 @@
     "tertiary": 11,
     "residential": 9,
     "service": 6,
-    "footway": 3
+    "footway": 3,
+    "rail": 4
   }
 }

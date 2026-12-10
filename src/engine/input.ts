@@ -4,9 +4,11 @@
  * Held keys (panning) are read once per frame through panAxes(). Everything
  * else is a one-shot callback: camera rotation and zoom, game speed, windows.
  *
- * The mouse: a left click picks what is under the pointer; dragging with any
- * button pans the map instead. A press only becomes a drag once the pointer
- * has moved a few pixels, so a slightly shaky click still picks.
+ * The mouse: a left click picks what is under the pointer (or places the
+ * works being placed), a right click cancels; dragging with any button pans
+ * the map instead. A press only becomes a drag once the pointer has moved a
+ * few pixels, so a slightly shaky click still picks. Where the pointer is,
+ * pressed or not, is reported too: the ghost of a works follows it.
  */
 
 const PAN_KEYS: Record<string, [number, number]> = {
@@ -59,6 +61,19 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
   onEscape: () => void,
   /** P, I, O, U: the finances window on one of its tabs. */
   onWindow: (tab: 'summary' | 'taxes' | 'services' | 'debt') => void,
+  /** B: the Build window. */
+  onBuild: () => void,
+  /** L: the next map layer. */
+  onLayer: () => void,
+  /** K: the residents' complaints. */
+  onLetters: () => void,
+  /** R (Shift+R backwards): turns the works being placed. */
+  onTurn: (direction: number) => void,
+  /** The pointer over the map, in normalised device coordinates; null when it leaves. */
+  onHover: (ndcX: number, ndcY: number) => void,
+  onLeave: () => void,
+  /** A right click that did not drag. */
+  onSecondaryClick: () => void,
 }) => {
   const pressed = new Set<string>();
   let press: { id: number; x: number; y: number; dragging: boolean; button: number } | null = null;
@@ -94,6 +109,10 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
     if (event.code === 'Escape') handlers.onEscape();
     const tab = WINDOW_KEYS[event.code];
     if (tab) handlers.onWindow(tab);
+    if (event.code === 'KeyB') handlers.onBuild();
+    if (event.code === 'KeyL') handlers.onLayer();
+    if (event.code === 'KeyK') handlers.onLetters();
+    if (event.code === 'KeyR') handlers.onTurn(event.shiftKey ? -1 : 1);
   };
 
   const onKeyUp = (event: KeyboardEvent): void => {
@@ -116,7 +135,13 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
     canvas.setPointerCapture(event.pointerId);
   };
 
+  const toNdc = (event: PointerEvent): [number, number] => {
+    const rect = canvas.getBoundingClientRect();
+    return [((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1];
+  };
+
   const onPointerMove = (event: PointerEvent): void => {
+    handlers.onHover(...toNdc(event));
     if (!press || event.pointerId !== press.id) return;
     const dx = event.clientX - press.x;
     const dy = event.clientY - press.y;
@@ -134,12 +159,14 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
     press = null;
     canvas.classList.remove('is-dragging');
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-    if (dragging || button !== 0) return;
-    const rect = canvas.getBoundingClientRect();
-    handlers.onPick(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
+    if (dragging) return;
+    if (button === 2) handlers.onSecondaryClick();
+    if (button !== 0) return;
+    handlers.onPick(...toNdc(event));
+  };
+
+  const onPointerLeave = (): void => {
+    if (!press) handlers.onLeave();
   };
 
   const onContextMenu = (event: Event): void => event.preventDefault();
@@ -153,6 +180,7 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('contextmenu', onContextMenu);
+  canvas.addEventListener('pointerleave', onPointerLeave);
 
   return {
     /** Panning held this frame: strafe and forward in -1..1, and whether Shift speeds it up. */
@@ -181,6 +209,7 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('contextmenu', onContextMenu);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
     },
   };
 };

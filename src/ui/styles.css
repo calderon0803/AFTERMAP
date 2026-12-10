@@ -580,6 +580,25 @@ kbd {
   color: var(--ui-accent);
 }
 
+.toolbar__button {
+  position: relative;
+}
+
+/* Unread letters. */
+.toolbar__badge {
+  position: absolute;
+  top: 2px;
+  right: 12px;
+  min-width: 16px;
+  padding: 1px 4px;
+  border-radius: 8px;
+  background: var(--ui-danger);
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+
 .toolbar__button:hover {
   border-color: var(--ui-border);
   background: rgba(214, 206, 185, 0.06);
@@ -836,10 +855,85 @@ kbd {
 }
 
 .service {
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: rgba(214, 206, 185, 0.03);
+}
+
+.service[open] {
+  background: rgba(214, 206, 185, 0.06);
+}
+
+.service > summary {
   display: grid;
-  grid-template-columns: 1fr auto 76px;
+  grid-template-columns: 8px 1fr 150px 76px;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 5px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.service > summary::-webkit-details-marker {
+  display: none;
+}
+
+.service > summary::before {
+  content: '▸';
+  color: var(--ui-muted);
+  font-size: 9px;
+}
+
+.service[open] > summary::before {
+  content: '▾';
+}
+
+.service > .setting,
+.service > .service__state {
+  margin-left: 10px;
+  margin-right: 10px;
+}
+
+.service__state {
+  margin-top: 2px;
+  margin-bottom: 8px;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.service__quality {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-muted);
+  font: 11px/1 var(--ui-mono);
+  white-space: nowrap;
+}
+
+/* Today's quality as a bar, and where the levers take it as a tick. */
+.quality {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(214, 206, 185, 0.12);
+}
+
+.quality i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #c8493c, #d9a13b 50%, #5fae5a);
+  background-size: 140px 100%;
+}
+
+.quality b {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  background: var(--ui-text);
 }
 
 .service__name {
@@ -1203,4 +1297,317 @@ kbd {
 
 .start__mayor input[type="radio"] {
   accent-color: var(--ui-accent);
+}
+
+/* -------------------------------------------------------------- works */
+
+.toolbar__divider {
+  width: 1px;
+  margin: 4px 2px;
+  background: var(--ui-border);
+}
+
+.panel__close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  background: none;
+  border: 0;
+  color: var(--ui-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.panel__close:hover {
+  color: var(--ui-text);
+}
+
+/* The record of a facility is written as HTML inside #works-body. */
+.panel--feature > #works-body {
+  display: block;
+  white-space: normal;
+  font: var(--ui-font);
+}
+
+#works-body > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  white-space: nowrap;
+  font: 12px/1.5 var(--ui-mono);
+}
+
+#works-body .meter {
+  margin: 0 0 8px;
+}
+
+#works-body .button {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.feature__covered {
+  margin: 2px 0 0;
+  color: var(--ui-muted);
+  font-size: 11px;
+  white-space: normal;
+}
+
+.dock {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: stretch;
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dock__panel {
+  /* The middle column can be narrow: the panel wraps rather than spill under the toolbar. */
+  box-sizing: border-box;
+  width: min(420px, 100%);
+  padding: 8px 14px;
+  text-align: center;
+}
+
+.dock__panel p {
+  margin: 0;
+}
+
+.dock__title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.dock__title .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--ui-accent);
+}
+
+.dock__status {
+  margin: 4px 0 !important;
+  color: var(--ui-muted);
+}
+
+.dock__status.is-good {
+  color: var(--ui-good-text);
+}
+
+.dock__status.is-bad {
+  color: var(--ui-bad-text);
+}
+
+.dock__keys {
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.layer__ramp {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0 0;
+  padding: 1px 6px;
+  border-radius: 3px;
+  color: #141615;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+/* One category: covered or not, no shades in between. */
+.layer__ramp--binary {
+  background: linear-gradient(90deg, rgb(200, 73, 60) 50%, rgb(95, 174, 90) 50%) !important;
+}
+
+.build {
+  width: min(860px, 100%);
+}
+
+.catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.catalog__item {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: rgba(214, 206, 185, 0.04);
+}
+
+.catalog__item.is-unaffordable {
+  opacity: 0.6;
+}
+
+.catalog__item h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.catalog__item h3 .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--ui-accent);
+}
+
+.catalog__hint {
+  margin: 0 0 6px;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.catalog__effect {
+  margin: 0 0 8px;
+  color: var(--ui-good-text);
+  font-size: 12px;
+}
+
+.catalog__facts {
+  flex: 1;
+  margin-bottom: 10px;
+}
+
+.catalog__facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font: 11px/1.6 var(--ui-mono);
+}
+
+.catalog__facts span {
+  color: var(--ui-muted);
+}
+
+.catalog__facts .is-good {
+  color: var(--ui-good-text);
+}
+
+.catalog .button {
+  align-self: stretch;
+}
+
+/* -------------------------------------------------------- complaints */
+
+.window__subtitle {
+  margin: 14px 0 6px;
+  color: var(--ui-accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.button--small {
+  margin-top: 0;
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+.ranking {
+  display: grid;
+  gap: 4px;
+}
+
+.ranking__row {
+  display: grid;
+  grid-template-columns: 1fr 150px 76px auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.ranking__count {
+  color: var(--ui-muted);
+  font: 11px/1 var(--ui-mono);
+  text-align: right;
+}
+
+.letters__bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.letters__bar select {
+  padding: 3px 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.letters {
+  display: grid;
+  gap: 8px;
+}
+
+.letter {
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: rgba(214, 206, 185, 0.03);
+}
+
+.letter.is-unread {
+  border-left: 3px solid var(--ui-accent);
+  background: rgba(210, 118, 47, 0.08);
+}
+
+.letter__head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.letter__service {
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+.letter__service.is-bad {
+  color: var(--ui-bad-text);
+}
+
+.letter__text {
+  margin: 4px 0 6px;
+  color: var(--ui-text);
+  font-style: italic;
+}
+
+.letter__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.letter__foot b {
+  color: var(--ui-text);
+}
+
+.letter__actions {
+  display: flex;
+  gap: 6px;
 }

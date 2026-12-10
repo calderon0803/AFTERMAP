@@ -327,12 +327,13 @@ const loadFeatures = async (
       // The Catastro has every building; OSM keeps the names and public services.
       const log = (message: string) => console.log(`[aftermap] ${message}`);
       const catastro = await loadCatastroBuildings(config.catastro, PROJECT_ROOT, config.buildings.metersPerLevel, log);
-      const { matched, lost, services } = mergeOsmDetails(catastro, features.buildings);
+      const { matched, lost, services, extras } = mergeOsmDetails(catastro, features.buildings);
       log(
         `catastro: ${matched} nombres y servicios de OSM pasados a sus edificios; ` +
-          `${services.length} servicios públicos sin edificio del Catastro se quedan con su forma de OSM; ${lost} nombres sin edificio`,
+          `${services.length} servicios públicos y ${extras.length} edificios más que el Catastro no tiene se quedan con su forma de OSM; ` +
+          `${lost} nombres sin edificio`,
       );
-      features.buildings = [...catastro, ...services];
+      features.buildings = [...catastro, ...services, ...extras];
     }
     return { features, boundary, municipalities };
   }

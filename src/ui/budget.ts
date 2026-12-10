@@ -12,19 +12,18 @@ import {
   EXPENSE_LABELS,
   INCOME_IDS,
   INCOME_LABELS,
-  QUALITY_LABELS,
   SERVICE_LABELS,
   TAX_IDS,
   TAX_LABELS,
   activeServices,
-  attractivenessOf,
   debtOf,
   instalmentOf,
+  leversOf,
   serviceCost,
   sumOf,
 } from '../game/economy.ts';
-import type { ExpenseId, Ledger, Quality, ServiceId, TaxId, Treasury, YearReport } from '../game/economy.ts';
-import { formatMoney, formatNumber } from './format.ts';
+import type { ExpenseId, Ledger, ServiceId, TaxId, Treasury, YearReport } from '../game/economy.ts';
+import { formatLever, formatMoney, formatNumber } from './format.ts';
 import { hydrateIcons } from './icons.ts';
 
 export type BudgetTab = 'summary' | 'taxes' | 'services' | 'debt';
@@ -106,12 +105,15 @@ export const createBudgetWindow = (treasury: Treasury, context: { year: () => nu
   /** Amounts chosen on the debt tab, kept across rebuilds. */
   let loanAmount = 0;
   let repayAmount = 0;
+  /** Services unfolded on the services tab, and how far each investment slider is pulled. */
+  const openServices = new Set<string>();
+  const investTargets: Record<string, number> = {};
 
   const summary = (): string => {
     const state = treasury.state();
     const forecast = treasury.forecast();
     const result = sumOf(forecast.income) - sumOf(forecast.expense);
-    const attractiveness = attractivenessOf(state);
+    const attractiveness = treasury.attractiveness();
     return `
       <div class="facts facts--wide">
         <div><span>Caja</span><b class="${tone(state.cash)}">${formatMoney(state.cash)}</b></div>
@@ -119,7 +121,7 @@ export const createBudgetWindow = (treasury: Treasury, context: { year: () => nu
         <div><span>Resultado previsto al año</span><b class="${tone(result)}">${formatMoney(result, true)}</b></div>
         <div><span>Habitantes</span><b>${formatNumber(state.population)}</b></div>
       </div>
-      <p class="window__note">${attractivenessText(attractiveness, state.population)} Los vecinos comparan la calidad de los servicios con lo que pagan de IBI, vehículos y tasas.</p>
+      <p class="window__note">${attractivenessText(attractiveness, state.population)} Los vecinos comparan la calidad de los servicios y los equipamientos cerca de casa con lo que pagan de IBI, vehículos y tasas.</p>
       ${state.redYears > 0 ? `<p class="window__warning">El año pasado cerró con la caja en negativo. Si este también, el Gobierno de Cantabria intervendrá el ayuntamiento.</p>` : ''}
       ${state.cash < 0 ? `<p class="window__warning">La caja está en negativo: el banco cobra un ${formatNumber(ECONOMY.OVERDRAFT_RATE * 100, 0)} % anual por el descubierto.</p>` : ''}
       <table class="ledger">
@@ -158,18 +160,73 @@ export const createBudgetWindow = (treasury: Treasury, context: { year: () => nu
       ${state.pendingTaxes ? '<button type="button" class="button button--quiet" data-action="discard-taxes">Mantener los impuestos actuales</button>' : ''}`;
   };
 
+  /** A lever's value as the town hall writes it: "6 días/semana", "1,6 por 1.000 hab.". */
+  const leverText = formatLever;
+  const percent = (quality: number): string => `${formatNumber(quality * 100)} %`;
+  /** Ends a phrase with one full stop, even after an abbreviation ("hab."). */
+  const sentence = (text: string): string => (text.endsWith('.') ? text : `${text}.`);
+
   const services = (): string => {
     const state = treasury.state();
     const active = activeServices(state.population);
+    let total = 0;
+    let complaints = 0;
     const rows = active
       .map((service) => {
-        const quality = treasury.quality(service.id as ServiceId);
-        const buttons = QUALITY_LABELS.map((label, level) => {
-          const cost = serviceCost(service, level as Quality, treasury.profile, state.population);
-          return `<button type="button" class="segment__option${level === quality ? ' is-active' : ''}" data-service="${service.id}" data-quality="${level}" title="${label}: ${formatMoney(cost)} al año">${label}</button>`;
-        }).join('');
-        const cost = serviceCost(service, quality, treasury.profile, state.population);
-        return `<div class="service"><span class="service__name">${SERVICE_LABELS[service.id as ServiceId]}</span><div class="segment">${buttons}</div><b class="service__cost">${formatMoney(cost)}</b></div>`;
+        const id = service.id as ServiceId;
+        const now = treasury.service(id);
+        const cost = serviceCost(service, now.levers, treasury.profile, state.population);
+        total += cost;
+        complaints += now.complaints;
+        const heading = now.target - now.quality;
+        const trend =
+          Math.abs(heading) < 0.01
+            ? ''
+            : `<em class="${tone(heading)}">${heading > 0 ? '↑' : '↓'} va hacia ${percent(now.target)}</em>`;
+        const levers = leversOf(service)
+          .map((lever) => {
+            const value = now.levers[lever.id];
+            const key = `${id}-${lever.id}`;
+            if (lever.investment && value >= lever.max) {
+              return `
+                <div class="setting">
+                  <div class="setting__head"><b>${lever.name}</b><output class="setting__value">${leverText(lever, value)}</output></div>
+                  <p class="setting__hint">${lever.hint} Ya no queda nada por cambiar.</p>
+                </div>`;
+            }
+            if (lever.investment) {
+              const target = Math.max(value, investTargets[key] ?? value);
+              const price = treasury.investmentCost(id, lever.id, target);
+              return `
+                <div class="setting">
+                  <div class="setting__head"><b>${lever.name}</b><output class="setting__value" id="lever-value-${key}">${leverText(lever, target)}</output></div>
+                  <input type="range" data-invest="${id}" data-lever="${lever.id}" min="${value}" max="${lever.max}" step="${lever.step}" value="${target}" aria-label="${lever.name}" />
+                  <p class="setting__hint">${lever.hint} Hoy: <b>${sentence(leverText(lever, value))}</b></p>
+                  <p class="setting__hint" id="lever-price-${key}">${price > 0 ? `Cuesta ${formatMoney(price)} de una vez (obras); luego el servicio sale más barato.` : 'Elige hasta dónde llegar.'}</p>
+                  <button type="button" class="button" data-action="invest" data-service="${id}" data-lever="${lever.id}" ${price <= 0 || price > state.cash ? 'disabled' : ''}>${price > state.cash ? 'No hay dinero en caja' : 'Invertir'}</button>
+                </div>`;
+            }
+            return `
+              <div class="setting">
+                <div class="setting__head"><b>${lever.name}</b><output class="setting__value" id="lever-value-${key}">${leverText(lever, value)}</output></div>
+                <input type="range" data-service="${id}" data-lever="${lever.id}" min="${lever.min}" max="${lever.max}" step="${lever.step}" value="${value}" aria-label="${lever.name}" />
+                <p class="setting__hint">${lever.hint} Al llegar: ${sentence(leverText(lever, lever.ref))}</p>
+              </div>`;
+          })
+          .join('');
+        return `
+          <details class="service" data-service-id="${id}" ${openServices.has(id) ? 'open' : ''}>
+            <summary>
+              <span class="service__name">${SERVICE_LABELS[id]}</span>
+              <span class="service__quality" title="Calidad hoy · hacia dónde va con lo que gastas">
+                <span class="quality"><i style="width:${(now.quality * 100).toFixed(1)}%"></i><b style="left:${(now.target * 100).toFixed(1)}%"></b></span>
+                ${percent(now.quality)}
+              </span>
+              <b class="service__cost">${formatMoney(cost)}</b>
+            </summary>
+            <p class="service__state">Calidad ${percent(now.quality)} ${trend} · ≈ ${formatNumber(now.complaints)} quejas al mes</p>
+            ${levers}
+          </details>`;
       })
       .join('');
     const upcoming = ECONOMY.SERVICES.filter((service) => service.from > state.population);
@@ -177,11 +234,10 @@ export const createBudgetWindow = (treasury: Treasury, context: { year: () => nu
     const later = tiers
       .map((from) => `<p class="setting__hint">Desde ${formatNumber(from)} habitantes la ley exige además: ${upcoming.filter((service) => service.from === from).map((service) => SERVICE_LABELS[service.id as ServiceId].toLowerCase()).join(', ')}.</p>`)
       .join('');
-    const total = active.reduce((sum, service) => sum + serviceCost(service, treasury.quality(service.id as ServiceId), treasury.profile, state.population), 0);
     return `
-      <p class="window__note">Servicios que la ley obliga a prestar a un municipio de tu tamaño. Los cambios se notan desde este mes: <b>recortar</b> ahorra un 25 % y espanta vecinos; la <b>excelencia</b> cuesta un 30 % más y los atrae.</p>
+      <p class="window__note">Los servicios que la ley obliga a prestar a un municipio de tu tamaño. Abre cada uno para decidir cómo se presta. <b>El gasto cambia este mes; la calidad, poco a poco</b>: un servicio recortado se deteriora en unos meses y recuperarlo lleva más. Las quejas avisan antes de que los vecinos se vayan.</p>
       <div class="services">${rows}</div>
-      <p class="services__total">Total al año: <b>${formatMoney(total)}</b> · ${formatMoney(total / Math.max(1, state.population))} por habitante</p>
+      <p class="services__total">Total al año: <b>${formatMoney(total)}</b> · ${formatMoney(total / Math.max(1, state.population))} por habitante · ≈ ${formatNumber(complaints)} quejas al mes</p>
       ${later}`;
   };
 
@@ -255,6 +311,25 @@ export const createBudgetWindow = (treasury: Treasury, context: { year: () => nu
     const input = event.target as HTMLInputElement;
     const tax = input.dataset.tax as TaxId | undefined;
     if (tax) byId(`tax-value-${tax}`).textContent = taxValue(tax, Number(input.value));
+    const leverOf = (id: string | undefined) =>
+      leversOf(ECONOMY.SERVICES.find((service) => service.id === id) ?? ECONOMY.SERVICES[0]).find((lever) => lever.id === input.dataset.lever);
+    if (input.dataset.service && input.dataset.lever) {
+      const lever = leverOf(input.dataset.service);
+      if (lever) byId(`lever-value-${input.dataset.service}-${lever.id}`).textContent = leverText(lever, Number(input.value));
+    }
+    if (input.dataset.invest && input.dataset.lever) {
+      const lever = leverOf(input.dataset.invest);
+      const key = `${input.dataset.invest}-${input.dataset.lever}`;
+      investTargets[key] = Number(input.value);
+      if (lever) byId(`lever-value-${key}`).textContent = leverText(lever, Number(input.value));
+      const price = treasury.investmentCost(input.dataset.invest as ServiceId, input.dataset.lever, Number(input.value));
+      byId(`lever-price-${key}`).textContent = price > 0 ? `Cuesta ${formatMoney(price)} de una vez (obras); luego el servicio sale más barato.` : 'Elige hasta dónde llegar.';
+      const button = body.querySelector<HTMLButtonElement>(`[data-action="invest"][data-service="${input.dataset.invest}"][data-lever="${input.dataset.lever}"]`);
+      if (button) {
+        button.disabled = price <= 0 || price > treasury.state().cash;
+        button.textContent = price > treasury.state().cash ? 'No hay dinero en caja' : 'Invertir';
+      }
+    }
     if (input.dataset.amount === 'loan') {
       loanAmount = Number(input.value);
       byId('loan-value').textContent = formatMoney(loanAmount);
@@ -270,15 +345,29 @@ export const createBudgetWindow = (treasury: Treasury, context: { year: () => nu
     const input = event.target as HTMLInputElement;
     const tax = input.dataset.tax as TaxId | undefined;
     if (tax) treasury.setTax(tax, Number(input.value));
+    if (input.dataset.service && input.dataset.lever) treasury.setLever(input.dataset.service as ServiceId, input.dataset.lever, Number(input.value));
   });
+  // Unfolded services stay unfolded when the tab is rebuilt.
+  body.addEventListener(
+    'toggle',
+    (event) => {
+      const details = event.target as HTMLElement;
+      const id = details.dataset?.serviceId;
+      if (!id) return;
+      if ((details as HTMLDetailsElement).open) openServices.add(id);
+      else openServices.delete(id);
+    },
+    true,
+  );
   body.addEventListener('click', (event) => {
-    const target = (event.target as Element | null)?.closest<HTMLElement>('[data-service], [data-action]');
+    const target = (event.target as Element | null)?.closest<HTMLElement>('[data-action]');
     if (!target) return;
-    if (target.dataset.service) {
-      treasury.setQuality(target.dataset.service as ServiceId, Number(target.dataset.quality) as Quality);
+    const action = target.dataset.action;
+    if (action === 'invest' && target.dataset.service && target.dataset.lever) {
+      const key = `${target.dataset.service}-${target.dataset.lever}`;
+      if (treasury.invest(target.dataset.service as ServiceId, target.dataset.lever, investTargets[key] ?? 0)) delete investTargets[key];
       return;
     }
-    const action = target.dataset.action;
     if (action === 'discard-taxes') treasury.discardTaxes();
     if (action === 'borrow' && loanAmount > 0) {
       treasury.borrow(loanAmount);
@@ -309,6 +398,14 @@ export const createBudgetWindow = (treasury: Treasury, context: { year: () => nu
     },
     close: (): void => {
       overlay.hidden = true;
+    },
+    /** Opens the Services tab with one service unfolded and in view. */
+    showService: (id: ServiceId): void => {
+      current = 'services';
+      openServices.add(id);
+      overlay.hidden = false;
+      render();
+      body.querySelector(`[data-service-id="${id}"]`)?.scrollIntoView({ block: 'start' });
     },
     isOpen: (): boolean => !overlay.hidden,
   };
