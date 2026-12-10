@@ -20,6 +20,7 @@ const KIND_COLORS: Record<string, string> = {
   residential: '#b9ad92',
   commercial: '#7fa3c4',
   industrial: '#8d7f6c',
+  agricultural: '#7c8457',
   civic: '#e0b45c',
   other: '#8f8a7f',
 };

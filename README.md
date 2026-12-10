@@ -21,7 +21,7 @@ municipal** y su **censo** de edificios.
 
 ```bash
 npm install
-npm run world:cantabria   # genera el mundo: Cantabria (obligatorio la primera vez, ~30 s)
+npm run world:cantabria   # genera el mundo: Cantabria (obligatorio; la primera vez descarga también el Catastro)
 npm run dev               # http://localhost:5173
 ```
 
@@ -46,7 +46,9 @@ generada. Si falta, la pantalla de carga lo dice.
 | `1` – `3` | Velocidad ×1, ×2, ×4 |
 | `Q` / `E` | Girar la cámara en pasos de 90° |
 | Rueda, `+` / `-` | Zoom |
-| `Esc` | Cerrar la ficha o la ayuda |
+| `P` | Presupuesto: ingresos, gastos y resultado del año |
+| `I` / `O` / `U` | Impuestos, servicios y deuda |
+| `Esc` | Cerrar la ficha, la hacienda o la ayuda |
 | `F1` | Ver los controles (pausa el tiempo) |
 | `F3` | Datos técnicos: fps, chunks, GPU, posición |
 | `F4` | Activar o desactivar sombras |
@@ -59,7 +61,7 @@ alcaldesa**. Solo salen los municipios de **5.000 habitantes o más**, de Santan
 Marina de Cudeyo. Si tienes partida guardada, la misma pantalla te deja continuarla;
 empezar otra la borra (lo pide confirmar).
 
-Hoy está la **fase 1** del diseño ([docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md)):
+Hoy están las **fases 1 y 2** del diseño ([docs/04-diseno-tycoon.md](docs/04-diseno-tycoon.md)):
 
 - **Tomas posesión en junio de 2027**, tras las municipales, y la cámara empieza sobre el
   ayuntamiento. El tiempo corre (un mes dura medio minuto a ×1) y se puede pausar.
@@ -67,14 +69,26 @@ Hoy está la **fase 1** del diseño ([docs/04-diseno-tycoon.md](docs/04-diseno-t
   dibuja con una línea dorada. La cámara no sale de él.
 - **La población es la del INE** (vía OpenStreetMap) y se reparte entre las viviendas
   reales según su superficie construida: cada edificio tiene sus vecinos.
-- **Cada edificio tiene ficha**: su uso, plantas, superficie y, si es un servicio público
-  que OSM conoce, cuál (ayuntamiento, colegio, centro de salud, biblioteca...).
+- **Cada edificio tiene ficha**: su uso, plantas, superficie, el IBI que paga y, si es un
+  servicio público que OSM conoce, cuál (ayuntamiento, colegio, centro de salud...).
+- **Las cuentas del ayuntamiento** se liquidan cada mes, con números del orden de los de
+  un ayuntamiento español real (~800 € por habitante y año). Ingresas el **IBI**, el
+  impuesto de **vehículos**, el **IAE** de las empresas, las **tasas** de basura y agua y
+  la participación en los tributos del Estado y de Cantabria. Pagas los **servicios que
+  la ley exige** a tu municipio según su población (Ley 7/1985, art. 26): de alumbrado y
+  agua para todos a transporte urbano desde 50.000 habitantes.
+- **Tú decides**: los impuestos (las ordenanzas fiscales rigen desde el 1 de enero), la
+  calidad de cada servicio (recortado, normal o excelente) y la deuda (préstamos hasta el
+  límite legal y amortizaciones). Recortar o subir impuestos espanta vecinos; mejorar
+  servicios o bajar impuestos los atrae, y la población cambia mes a mes.
+- **Cada 31 de diciembre se cierra el ejercicio** con su informe. Dos años seguidos con la
+  caja en negativo y el Gobierno de Cantabria **interviene** el ayuntamiento: fin de la
+  partida.
 - **El minimapa** muestra el término entero con sus edificios por uso y el trozo que ves.
 - **La partida se guarda sola** en el navegador; al volver sigues donde lo dejaste.
 
-Vienen después la economía (presupuesto, impuestos y servicios), la construcción de
-equipamientos en solares libres y la política (aprobación vecinal y elecciones cada
-cuatro años).
+Vienen después la construcción de equipamientos en solares libres y la política
+(aprobación vecinal y elecciones cada cuatro años).
 
 ## Stack
 
@@ -103,7 +117,9 @@ npm run world:file -- --input data/raw/ciudad.json    # JSON de Overpass ya desc
 ```
 
 El mundo del juego es Cantabria ([config/cantabria.config.json](config/cantabria.config.json)):
-el extracto `.osm.pbf` de Geofabrik se lee con un lector propio, y la frontera
+el extracto `.osm.pbf` de Geofabrik se lee con un lector propio, los edificios se
+descargan del Catastro (servicio INSPIRE, un ZIP por municipio, guardados en
+`data/raw/catastro/`), y la frontera
 administrativa de la región, sacada del propio extracto, recorta el mundo: nada existe
 fuera de ella. Del mismo extracto salen los 102 municipios, con su término y un censo de
 sus edificios (`public/world/municipalities/<INE>.json`). Las otras fuentes usan
@@ -154,4 +170,5 @@ Iconos del HUD: [game-icons.net](https://game-icons.net), de Lorc, Delapouite y 
 autores, con licencia [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); el juego
 los cita en la hoja de controles (`F1`).
 Si se usan datos de OpenStreetMap, la ODbL exige atribución: el HUD muestra la que indique
-`config/world.config.json`.
+`config/world.config.json`. Edificios de Cantabria: Dirección General del Catastro (uso
+libre citando la fuente).

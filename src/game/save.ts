@@ -18,6 +18,8 @@ export type SaveData = {
   speed?: number;
   paused?: boolean;
   camera?: { x: number; z: number; zoom: number };
+  /** The town's finances (src/game/economy.ts), checked again on load. */
+  economy?: unknown;
 };
 
 /**

@@ -1,6 +1,6 @@
 {
   "name": "Cantabria",
-  "attribution": "© OpenStreetMap contributors (ODbL) · relieve: Terrarium (Mapzen, AWS Open Data)",
+  "attribution": "© OpenStreetMap contributors (ODbL) · edificios: Dirección General del Catastro · relieve: Terrarium (Mapzen, AWS Open Data)",
   "origin": {
     "lat": 43.3492,
     "lon": -4.0467
@@ -33,6 +33,12 @@
     "residential": 9,
     "service": 6,
     "footway": 3
+  },
+  "catastro": {
+    "feed": "https://www.catastro.hacienda.gob.es/INSPIRE/buildings/39/ES.SDGC.bu.atom_39.xml",
+    "cacheDir": "data/raw/catastro/39",
+    "zone": 30,
+    "attribution": "Dirección General del Catastro (INSPIRE Buildings)"
   },
   "elevation": {
     "url": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",

@@ -23,10 +23,22 @@ const PAN_KEYS: Record<string, [number, number]> = {
 /** CSS pixels a press may wander before it counts as a drag rather than a click. */
 const DRAG_THRESHOLD = 5;
 
-/** Typing in a text field must not pan the map or change the speed. */
-const isTyping = (event: Event): boolean => {
+/**
+ * Typing in a text field, or moving a slider with the arrows, must not pan
+ * the map or change the speed. Esc still closes the window around it.
+ */
+const isTyping = (event: KeyboardEvent): boolean => {
+  if (event.code === 'Escape') return false;
   const target = event.target as HTMLElement | null;
   return Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable));
+};
+
+/** Keys that open the town hall's windows. */
+const WINDOW_KEYS: Record<string, 'summary' | 'taxes' | 'services' | 'debt'> = {
+  KeyP: 'summary',
+  KeyI: 'taxes',
+  KeyO: 'services',
+  KeyU: 'debt',
 };
 
 export const createInput = (canvas: HTMLCanvasElement, handlers: {
@@ -45,6 +57,8 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
   onToggleHelp: (open?: boolean) => void,
   /** Esc: closes whatever is open. */
   onEscape: () => void,
+  /** P, I, O, U: the finances window on one of its tabs. */
+  onWindow: (tab: 'summary' | 'taxes' | 'services' | 'debt') => void,
 }) => {
   const pressed = new Set<string>();
   let press: { id: number; x: number; y: number; dragging: boolean; button: number } | null = null;
@@ -78,6 +92,8 @@ export const createInput = (canvas: HTMLCanvasElement, handlers: {
       handlers.onToggleHelp();
     }
     if (event.code === 'Escape') handlers.onEscape();
+    const tab = WINDOW_KEYS[event.code];
+    if (tab) handlers.onWindow(tab);
   };
 
   const onKeyUp = (event: KeyboardEvent): void => {

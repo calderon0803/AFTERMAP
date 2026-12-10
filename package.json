@@ -13,7 +13,8 @@
     "world:file": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-world.ts --source file",
     "world:cantabria": "node --experimental-strip-types --disable-warning=ExperimentalWarning --max-old-space-size=8192 tools/build-world.ts --source geofabrik --config config/cantabria.config.json",
     "typecheck": "tsc -p .",
-    "icons": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-icons.ts"
+    "icons": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/build-icons.ts",
+    "balance": "node --experimental-strip-types --disable-warning=ExperimentalWarning tools/balance-economy.ts"
   },
   "dependencies": {
     "three": "^0.187.0"

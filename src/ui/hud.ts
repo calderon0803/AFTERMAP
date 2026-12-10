@@ -3,8 +3,9 @@
  *
  * Laid out for a mayor, not a developer: the municipality, the date with the
  * speed controls and the population across the top; the map of the whole
- * municipality top right; a building's record on the left when one is
- * clicked. The technical readout (fps, chunks, position) stays hidden until F3.
+ * municipality top right; the finances (cash and last month) in the top
+ * bar and the government's windows in the toolbar; a building's record on the
+ * left when one is clicked. The technical readout (fps, chunks, position) stays hidden until F3.
  *
  * Plain DOM nodes written once per frame. Deliberately not a framework: the UI
  * must never compete with the render loop. Every write is skipped when the
@@ -16,6 +17,8 @@ import type { Mayor } from '../game/save.ts';
 import type { CensusEntry } from '../game/municipality.ts';
 import { FACILITY_LABELS, KIND_LABELS } from '../game/municipality.ts';
 import { formatLatLon } from '../shared/projection.ts';
+import type { BudgetTab } from './budget.ts';
+import { formatMoney } from './format.ts';
 import { hydrateIcons, icon } from './icons.ts';
 
 import type { BuildingMeta, WorldManifest } from '../shared/types.ts';
@@ -28,6 +31,9 @@ export type HudData = {
   paused: boolean;
   speedIndex: number;
   population: number;
+  cash: number;
+  /** Result of the last month settled, or null before the first. */
+  monthBalance: number | null;
   fps: number;
   frameMs: number;
   chunksReady: number;
@@ -42,7 +48,7 @@ export type HudData = {
 };
 
 /** What the clicked building is to the town hall: its census entry, or nothing if it lies outside. */
-export type FeatureInfo = { meta: BuildingMeta; census: CensusEntry | null };
+export type FeatureInfo = { meta: BuildingMeta; census: CensusEntry | null; ibi: number | null };
 
 const LOG_LINES = 4;
 const LOG_SECONDS = 6;
@@ -64,6 +70,7 @@ const FEATURE_ICONS: Record<string, string> = {
   residential: 'residential',
   commercial: 'commercial',
   industrial: 'industrial',
+  agricultural: 'agricultural',
   civic: 'civic',
 };
 
@@ -107,6 +114,17 @@ export const createHud = () => {
     timeControls: byId('time-controls'),
     population: byId('town-population'),
     buildings: byId('town-buildings'),
+    cash: byId('town-cash'),
+    balance: byId('town-balance'),
+    moneyItem: byId('money-item'),
+    toolbar: document.querySelector<HTMLElement>('.toolbar') ?? byId('ui'),
+    report: byId('report-overlay'),
+    reportTitle: byId('report-title'),
+    reportBody: byId('report-body'),
+    reportClose: byId('report-close'),
+    final: byId('final-overlay'),
+    finalBody: byId('final-body'),
+    finalRestart: byId('final-restart'),
     worldName: byId('world-name'),
     debugPanel: byId('debug-panel'),
     help: byId('help-overlay'),
@@ -131,6 +149,8 @@ export const createHud = () => {
     featureFloor: byId('feature-floor'),
     featureResidentsRow: byId('feature-residents-row'),
     featureResidents: byId('feature-residents'),
+    featureIbiRow: byId('feature-ibi-row'),
+    featureIbi: byId('feature-ibi'),
     featureOutside: byId('feature-outside'),
     featureId: byId('feature-id'),
     featureClose: byId('feature-close'),
@@ -142,6 +162,9 @@ export const createHud = () => {
 
   let onSpeed: (choice: 'pause' | number) => void = () => {};
   let onFeatureClosed: () => void = () => {};
+  let onWindow: (tab: BudgetTab) => void = () => {};
+  let onReportClosed: () => void = () => {};
+  let onRestart: () => void = () => {};
 
   const hideFeature = (): void => {
     if (nodes.featurePanel.hidden) return;
@@ -153,6 +176,21 @@ export const createHud = () => {
   nodes.helpClose.addEventListener('click', () => {
     nodes.help.hidden = true;
   });
+  nodes.moneyItem.addEventListener('click', () => {
+    onWindow('summary');
+    nodes.moneyItem.blur();
+  });
+  nodes.toolbar.addEventListener('click', (event) => {
+    const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-window]');
+    if (!button) return;
+    onWindow(button.dataset.window as BudgetTab);
+    button.blur();
+  });
+  nodes.reportClose.addEventListener('click', () => {
+    nodes.report.hidden = true;
+    onReportClosed();
+  });
+  nodes.finalRestart.addEventListener('click', () => onRestart());
   nodes.timeControls.addEventListener('click', (event) => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-speed]');
     if (!button) return;
@@ -188,6 +226,11 @@ export const createHud = () => {
       onSpeed = handler;
     },
 
+    /** Who opens the finances window from the top bar and the toolbar. */
+    onWindow: (handler: (tab: BudgetTab) => void): void => {
+      onWindow = handler;
+    },
+
     /** Called when the building record closes (its button or Esc). */
     onFeatureClosed: (handler: () => void): void => {
       onFeatureClosed = handler;
@@ -199,13 +242,16 @@ export const createHud = () => {
     },
 
     /** Who governs where: the top bar's title. */
-    setGovernment: (town: { name: string; buildings: number; populationEstimated: boolean }, mayor: Mayor): void => {
+    setGovernment: (town: { name: string; buildings: number; populationEstimated: boolean; coverage: number }, mayor: Mayor): void => {
       nodes.townName.textContent = town.name;
       nodes.mayorName.textContent = `${mayor.title === 'alcalde' ? 'Alcalde' : 'Alcaldesa'}: ${mayor.name}`;
       nodes.buildings.textContent = number(town.buildings);
-      byId('population-item').title = town.populationEstimated
+      const source = town.populationEstimated
         ? 'Habitantes (estimados por la superficie de vivienda: OSM no da la cifra del INE)'
         : 'Habitantes (padrón del INE, vía OpenStreetMap)';
+      byId('population-item').title = town.coverage < 1
+        ? `${source}. El mapa solo tiene viviendas para el ${Math.round(town.coverage * 100)} %: el resto vive en edificios que no recoge.`
+        : source;
       document.title = `${town.name} · AFTERMAP`;
     },
 
@@ -267,6 +313,10 @@ export const createHud = () => {
         write(button, 'className', `time__button${active ? ' is-active' : ''}`);
       }
       setText(nodes.population, number(data.population));
+      setText(nodes.cash, formatMoney(data.cash));
+      write(nodes.cash, 'className', data.cash < 0 ? 'is-bad' : '');
+      setText(nodes.balance, data.monthBalance === null ? 'primer mes en curso' : `${formatMoney(data.monthBalance, true)} el último mes`);
+      write(nodes.balance, 'className', data.monthBalance === null ? '' : data.monthBalance < 0 ? 'is-bad' : 'is-good');
 
       renderLog(data.now);
     },
@@ -279,23 +329,49 @@ export const createHud = () => {
       }
       const { meta, census } = feature;
       const facility = census?.facility ?? null;
-      const use = facility ? FACILITY_LABELS[facility] ?? facility : KIND_LABELS[meta.kind] ?? meta.kind;
+      // Untagged buildings the census counts as homes read as homes.
+      const kind = meta.kind === 'other' && (census?.residents ?? 0) > 0 ? 'residential' : meta.kind;
+      const use = facility ? FACILITY_LABELS[facility] ?? facility : KIND_LABELS[kind] ?? kind;
       nodes.featureTitle.textContent = meta.name ?? use;
-      nodes.featureUse.replaceChildren(icon(FEATURE_ICONS[facility ?? ''] ?? FEATURE_ICONS[meta.kind] ?? 'building'), document.createTextNode(use));
-      nodes.featureKind.textContent = KIND_LABELS[meta.kind] ?? meta.kind;
+      nodes.featureUse.replaceChildren(icon(FEATURE_ICONS[facility ?? ''] ?? FEATURE_ICONS[kind] ?? 'building'), document.createTextNode(use));
+      nodes.featureKind.textContent = kind === meta.kind ? KIND_LABELS[kind] ?? kind : 'Vivienda (OSM no da su uso)';
       const levels = census?.levels ?? meta.levels;
       nodes.featureLevels.textContent = levels ? String(levels) : '—';
       nodes.featureArea.textContent = `${number(census?.area ?? meta.area)} m²`;
       nodes.featureFloor.textContent = census ? `${number(census.floorArea)} m²` : '—';
       const residents = census?.residents ?? 0;
-      nodes.featureResidentsRow.hidden = !census || meta.kind !== 'residential';
-      nodes.featureResidents.textContent = residents >= 1 ? `≈ ${number(residents)}` : 'menos de 1';
+      const homes = census?.dwellings ? ` · ${number(census.dwellings)} ${census.dwellings === 1 ? 'vivienda' : 'viviendas'}` : '';
+      nodes.featureResidents.textContent = `${residents >= 1 ? `≈ ${number(residents)}` : 'menos de 1'}${homes}`;
+      nodes.featureResidentsRow.hidden = !census || census.residents <= 0;
+      nodes.featureIbiRow.hidden = feature.ibi === null;
+      nodes.featureIbi.textContent = feature.ibi === null ? '—' : formatMoney(feature.ibi);
       nodes.featureOutside.hidden = census !== null;
-      nodes.featureId.textContent = `OSM ${meta.id}`;
+      // Catastro buildings carry their cadastral reference; OSM ones their way or relation.
+      nodes.featureId.textContent = meta.id.startsWith('c') ? `Ref. catastral ${meta.id.slice(1)}` : `OSM ${meta.id}`;
       nodes.featurePanel.hidden = false;
     },
 
     isFeatureOpen: (): boolean => !nodes.featurePanel.hidden,
+
+    /**
+     * The year's closing report; the game waits on it.
+     * @param html built by reportHtml (src/ui/budget.ts)
+     */
+    showReport: (title: string, html: string, onClose: () => void): void => {
+      nodes.reportTitle.lastChild!.textContent = title;
+      nodes.reportBody.innerHTML = html;
+      onReportClosed = onClose;
+      nodes.report.hidden = false;
+    },
+    isReportOpen: (): boolean => !nodes.report.hidden,
+
+    /** The end of the game: only a new one can follow. */
+    showFinal: (html: string, restart: () => void): void => {
+      nodes.finalBody.innerHTML = html;
+      onRestart = restart;
+      nodes.report.hidden = true;
+      nodes.final.hidden = false;
+    },
 
     /**
      * @param progress 0..1

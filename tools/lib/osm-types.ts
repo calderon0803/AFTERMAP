@@ -27,6 +27,8 @@ export type OsmElement = {
   members?: OsmMember[];
 };
 
+import type { CatastroConfig } from './catastro.ts';
+
 /** A [lat, lon] pair, degrees. */
 export type LatLon = [number, number];
 
@@ -42,6 +44,9 @@ export type FeatureBuilding = {
   levels: number;
   /** Outer ring first, then courtyards. */
   rings: LatLon[][];
+  /** From the Catastro: homes it holds and its official built floor area, m². */
+  dwellings?: number;
+  floorArea?: number;
 };
 
 export type FeatureRoad = { id: string; kind: string; width: number; path: LatLon[] };
@@ -74,5 +79,7 @@ export type WorldConfig = {
   /** Relief: elevation tiles, and how many height samples per chunk side. */
   elevation?: { url: string; zoom: number; samples: number; cacheDir: string; attribution: string };
   buildings: { metersPerLevel: number; defaultLevelsByKind: Record<string, number> };
+  /** Buildings from the Spanish Catastro instead of OSM's (tools/lib/catastro.ts). */
+  catastro?: CatastroConfig;
   roadWidths: Record<string, number>;
 };

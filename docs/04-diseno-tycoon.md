@@ -153,9 +153,9 @@ Cada fase deja el juego jugable y se sube por separado.
    término; streaming siguiendo a la cámara; límite y censo municipal en el pipeline;
    término atenuado fuera; ficha de edificio con clic; reloj con velocidades; barra
    superior; guardado v2 (la partida de supervivencia no se puede migrar).
-2. **Economía.** Población inicial repartida por edificios; ingresos y gastos mensuales;
-   ventana de presupuesto e impuestos; servicios obligatorios con niveles de calidad;
-   deuda y bancarrota; informe de fin de año.
+2. **Economía** (hecha). Población inicial repartida por edificios; ingresos y gastos
+   mensuales; ventana de presupuesto e impuestos; servicios obligatorios con niveles de
+   calidad; deuda y bancarrota; informe de fin de año.
 3. **Construcción.** Detección de solares; colocación de equipamientos con huella
    (validación contra edificios, calles, término y pendiente); obras con duración;
    equipamientos dibujados en 3D; cobertura y capa de satisfacción.
@@ -163,6 +163,29 @@ Cada fase deja el juego jugable y se sube por separado.
    Gobierno de Cantabria; campaña y noche electoral; fin de partida y resumen.
 5. **Pulido.** Gráficas históricas, noticias del municipio, tutorial guiado, equilibrado
    por tamaño de municipio, sonido.
+
+### Cómo quedó la fase 2
+
+Decisiones tomadas al construirla (detalle en el HANDOFF, sección «Economía»):
+
+- **Los impuestos se aprueban durante el año y rigen desde el 1 de enero**, como las
+  ordenanzas fiscales reales. La calidad de los servicios cambia en el acto.
+- **Cada municipio hereda un presupuesto equilibrado** (4 % de superávit): «otros
+  ingresos» (plusvalías, ICIO, multas) se calibra para cada uno al empezar. Sin eso, los
+  municipios dispersos quebraban sin hacer nada y los compactos nadaban en dinero.
+- **La dispersión sale de la densidad real** (habitantes por km² del término), no de los
+  edificios de OSM, que en muchos municipios están a medio mapear.
+- **Los edificios sin uso en OSM cuentan como viviendas** (si miden 40 m² o más y no son
+  un servicio público): en Cantabria son la mayoría.
+- **Los edificios vienen del Catastro** (servicio INSPIRE, datos abiertos): OSM no los
+  tiene todos (Cartes: 40 para 5.866 habitantes; en el Catastro, 993 con 2.805
+  viviendas). OSM aporta nombres y servicios públicos. Los vecinos se reparten por
+  viviendas oficiales, como mucho 4 por vivienda; el juego avisa si no caben.
+- La **aprobación** aún no existe: por ahora la única respuesta de los vecinos es mudarse
+  (hasta un 0,3 % al mes). Subir los impuestos al máximo da mucho superávit y solo cuesta
+  un 6 % de población en cuatro años; la fase 4 tendrá que castigarlo en las urnas.
+- Quiebra: **dos cierres de año seguidos con la caja en negativo**. El descubierto cuesta
+  un 6 % anual.
 
 ## 8. Riesgos y preguntas abiertas
 
